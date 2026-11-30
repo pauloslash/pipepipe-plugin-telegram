@@ -29,6 +29,8 @@ import kotlin.concurrent.thread
  */
 object Td {
     const val TAG = "TelegramPlugin"
+    /** Telegram's test servers (phone numbers 99966XYYYY, code XXXXX): only for local tests. */
+    private const val USE_TEST_DC = false
     private const val IDLE_MS = 10 * 60 * 1000L
 
     lateinit var app: Application
@@ -151,13 +153,17 @@ object Td {
     }
 
     /** Sends the API keys and the database place (once the keys are set in the settings). */
+    /** The API keys of the last setTdlibParameters, to restart only when they really change. */
+    @Volatile private var sentKeys: String? = null
+
     fun sendParameters(): Boolean {
         val b = bridge ?: return false
         if (authType != "authorizationStateWaitTdlibParameters" || apiId == 0 || apiHash.isEmpty()) return false
+        sentKeys = "$apiId:$apiHash"
         val dir = File(app.filesDir, "plugin-telegram")
         val req = td(
             "setTdlibParameters",
-            "use_test_dc" to false,
+            "use_test_dc" to USE_TEST_DC,
             "database_directory" to File(dir, "db").absolutePath,
             "files_directory" to File(dir, "files").absolutePath,
             "database_encryption_key" to "",
@@ -184,7 +190,10 @@ object Td {
     fun reconfigure() {
         if (!start()) return
         if (sendParameters()) return
-        if (!ready && authType.isNotEmpty()) bridge?.send(td("close").toString(), null)
+        // Saving the same keys again (or the other key of the pair) must not restart a login in course
+        if (!ready && authType.isNotEmpty() && sentKeys != "$apiId:$apiHash") {
+            bridge?.send(td("close").toString(), null)
+        }
     }
 
     /** One TDLib request; an "error" answer becomes a [TdError]. */
@@ -229,6 +238,33 @@ object Td {
 
     class NotSignedIn(msg: String) : Exception(msg)
 
+    /** Where Telegram sent the login code, and what to do with it. */
+    fun codeSentText(): String {
+        val info = auth?.obj("code_info")
+        val phone = info?.str("phone_number")?.takeIf { it.isNotEmpty() }?.let { "+" + it.removePrefix("+") } ?: ""
+        val where = when (info?.obj("type")?.type) {
+            "authenticationCodeTypeTelegramMessage" -> t(
+                "como MENSAGEM NO APP TELEGRAM (conversa \"Telegram\", com o selo azul) de outro aparelho em que você já está conectado, não por SMS",
+                "as a MESSAGE IN THE TELEGRAM APP (chat \"Telegram\", blue badge) on another device where you are signed in, not by SMS",
+            )
+            "authenticationCodeTypeSms", "authenticationCodeTypeSmsWord", "authenticationCodeTypeSmsPhrase" -> t("por SMS para $phone", "by SMS to $phone")
+            "authenticationCodeTypeCall" -> t("por uma ligação para $phone", "by a phone call to $phone")
+            "authenticationCodeTypeFlashCall", "authenticationCodeTypeMissedCall" ->
+                t("por uma chamada perdida para $phone (o código são os últimos dígitos do número que ligou)", "by a missed call to $phone (the code is the last digits of the caller)")
+            "authenticationCodeTypeFragment" -> t("pelo fragment.com", "through fragment.com")
+            "authenticationCodeTypeFirebaseAndroid", "authenticationCodeTypeFirebaseIos" -> t("por SMS para $phone", "by SMS to $phone")
+            else -> t("pelo Telegram", "by Telegram")
+        }
+        val resend = when (info?.obj("next_type")?.type) {
+            null, "" -> ""
+            "authenticationCodeTypeSms", "authenticationCodeTypeSmsWord", "authenticationCodeTypeSmsPhrase" ->
+                t(" Não chegou? Ligue \"Reenviar o código\" para receber por SMS.", " Didn't arrive? Turn on \"Resend the code\" to get it by SMS.")
+            "authenticationCodeTypeCall" -> t(" Não chegou? Ligue \"Reenviar o código\" para receber por ligação.", " Didn't arrive? Turn on \"Resend the code\" to get a call.")
+            else -> t(" Não chegou? Ligue \"Reenviar o código\".", " Didn't arrive? Turn on \"Resend the code\".")
+        }
+        return t("Código enviado $where. Informe-o nas configurações do plugin (2. Código).", "Code sent $where. Enter it in the plugin settings (2. Code).") + resend
+    }
+
     /** A readable line about the login state. */
     fun statusText(): String {
         loadError?.let { return it }
@@ -238,7 +274,7 @@ object Td {
         return when (authType) {
             "", "authorizationStateWaitTdlibParameters" -> t("Iniciando…", "Starting…")
             "authorizationStateWaitPhoneNumber" -> t("Desconectado.", "Signed out.")
-            "authorizationStateWaitCode" -> t("Código enviado: informe o código nas configurações do plugin (2. Código).", "Code sent: enter it in the plugin settings (2. Code).")
+            "authorizationStateWaitCode" -> codeSentText()
             "authorizationStateWaitPassword" -> t("Informe a senha de duas etapas nas configurações do plugin (3. Senha).", "Enter the two-step password in the plugin settings (3. Password).")
             "authorizationStateWaitOtherDeviceConfirmation" -> t("Escaneie o QR code com o Telegram do celular.", "Scan the QR code with Telegram on your phone.")
             "authorizationStateWaitEmailAddress", "authorizationStateWaitEmailCode" ->

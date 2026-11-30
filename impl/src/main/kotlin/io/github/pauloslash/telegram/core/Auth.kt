@@ -19,6 +19,7 @@ object Auth {
     const val CODE = "code"
     const val PASSWORD = "password"
     const val LOGOUT = "logout"
+    const val RESEND = "resend_code"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -44,6 +45,18 @@ object Auth {
                 Td.settings.putString(PASSWORD, "")
                 scope.launch { step { Td.call(td("checkAuthenticationPassword", "password" to pw)) } }
             }
+            RESEND -> if (Td.settings.getBoolean(RESEND)) {
+                Td.settings.putBoolean(RESEND, false)
+                scope.launch {
+                    step {
+                        if (Td.authType != "authorizationStateWaitCode") {
+                            error(t("Nenhum código pendente: informe o telefone primeiro (1. Telefone).", "No code pending: enter the phone first (1. Phone)."))
+                        }
+                        Td.call(td("resendAuthenticationCode", "reason" to td("resendCodeReasonUserRequest")))
+                        waitCodeInfo()
+                    }
+                }
+            }
             LOGOUT -> if (Td.settings.getBoolean(LOGOUT)) {
                 Td.settings.putBoolean(LOGOUT, false)
                 scope.launch { step(t("Saindo da conta…", "Signing out…")) { Td.call(td("logOut")) } }
@@ -64,25 +77,45 @@ object Auth {
         }
     }
 
-    private suspend fun phone(phone: String) = step(t("Código enviado pelo Telegram.", "Code sent by Telegram.")) {
+    private suspend fun phone(phone: String) = step {
+        lastError = null
         Td.awaitState()
         if (Td.ready) {
             Td.settings.putString(PHONE, "")
             return@step
         }
-        // The QR code login is pending: TDLib only takes a phone number from a fresh client
-        if (Td.authType == "authorizationStateWaitOtherDeviceConfirmation") {
-            runCatching { Td.call(td("close")) }
-            var waited = 0
-            while (Td.authType != "authorizationStateWaitPhoneNumber" && waited < 10_000) {
-                delay(100)
-                waited += 100
-                Td.start()
-                Td.sendParameters()
+        if (Td.apiId == 0 || Td.apiHash.isEmpty()) error(Td.statusText())
+        // TDLib only takes a phone number while it asks for one (or for a code, to change the
+        // number). A pending QR code login (or a restart after new API keys) must end first.
+        var waited = 0
+        while (Td.authType !in PHONE_STATES && waited < 20_000) {
+            if (Td.authType == "authorizationStateWaitOtherDeviceConfirmation") {
+                runCatching { Td.call(td("close")) }
             }
+            delay(200)
+            waited += 200
+            Td.start()
+            Td.sendParameters()
         }
-        Td.call(td("setAuthenticationPhoneNumber", "phone_number" to phone, "settings" to null))
+        if (Td.authType !in PHONE_STATES) error(Td.statusText())
+        val number = phone.filter { it.isDigit() || it == '+' }
+        Td.call(td("setAuthenticationPhoneNumber", "phone_number" to number, "settings" to null))
+        waitCodeInfo()
     }
+
+    /** Waits for the new login state and tells where the code went. */
+    private suspend fun waitCodeInfo() {
+        // updateAuthorizationState comes right after the answer
+        repeat(30) {
+            if (Td.authType == "authorizationStateWaitCode") {
+                Td.toast("Telegram: " + Td.codeSentText())
+                return
+            }
+            delay(100)
+        }
+    }
+
+    private val PHONE_STATES = setOf("authorizationStateWaitPhoneNumber", "authorizationStateWaitCode")
 
     /**
      * Asks TDLib for a QR code login, unless a phone login is going on. Returns the link to show
