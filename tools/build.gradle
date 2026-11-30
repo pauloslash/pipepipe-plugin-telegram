@@ -1,0 +1,19 @@
+dependencies {
+    implementation files(rootProject.ext.extractorJar)
+    implementation "com.github.TeamNewPipe:nanojson:$nanojsonVersion"
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.85'
+}
+
+def signingKey = providers.gradleProperty('pluginSigningKey')
+        .orElse(System.getProperty('user.home') + '/.config/pipepipe-fork/plugin-signing.key')
+
+tasks.register('index', JavaExec) {
+    group = 'plugin'
+    description = 'Sign all packages in build/repo and write build/repo/index.json'
+    dependsOn rootProject.tasks.named('assembleRepo')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'org.pipepipe.plugin.tools.PluginTool'
+    args 'index', signingKey.get(),
+            rootProject.layout.buildDirectory.dir('repo').get().asFile.path,
+            providers.gradleProperty('repoName').get()
+}

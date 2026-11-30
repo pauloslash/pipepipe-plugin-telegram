@@ -1,0 +1,147 @@
+// PipePipe plugin "Telegram" (.ppp). Layout of the package:
+//   classes.dex           thin Java shim (entry class), loaded by the host
+//   plugin.json, icon.png
+//   tg-impl/code.zip      the plugin's own code (Kotlin), dexed like host plugins
+//                         (min api 24 + the host's desugared library)
+//   tg-impl/libs.zip      bundled libraries (Kotlin stdlib, coroutines, serialization, zxing),
+//                         dexed for api 26 without desugaring
+// The shim loads both zips with a child-first class loader, so the bundled libraries never mix
+// with the host's (R8-shrunk) copies. TDLib (libtdjsonjava.so) is downloaded on first use.
+//
+//   ./gradlew assembleRepo   -> build/repo/telegram-<versionCode>.ppp
+//   tdlib/libtdjsonjava-<abi>.so.gz: the TDLib builds to upload to the GitHub release tdlib-1.8.70
+//   ./gradlew :tools:index   -> build/repo/index.json (signed with ~/.config/pipepipe-fork/plugin-signing.key)
+
+plugins {
+    id 'org.jetbrains.kotlin.jvm' version '2.4.0' apply false
+}
+
+def localProps = new Properties()
+def localPropsFile = file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+def sdkDir = localProps.getProperty('sdk.dir') ?: System.getenv('ANDROID_HOME')
+def extractorDir = localProps.getProperty('extractorDir') ?: (System.getProperty('user.home') + '/Projects/pipepipe/PipePipeExtractor')
+ext.extractorJar = "$extractorDir/extractor/build/libs/extractor-v5.6.0.jar"
+ext.timeagoJar = "$extractorDir/timeago-parser/build/libs/timeago-parser-v5.6.0.jar"
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url "https://jitpack.io" }
+    }
+}
+
+subprojects {
+    apply plugin: 'java-library'
+    java {
+        toolchain { languageVersion = JavaLanguageVersion.of(25) }
+    }
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 17
+    }
+}
+
+configurations {
+    desugarConfig
+    hostApi
+}
+
+dependencies {
+    desugarConfig "com.android.tools:desugar_jdk_libs_configuration:$desugarJdkLibsVersion"
+    hostApi files(extractorJar, timeagoJar)
+    hostApi "com.github.TeamNewPipe:nanojson:$nanojsonVersion"
+    hostApi "org.jsoup:jsoup:$jsoupVersion"
+    hostApi "com.github.spotbugs:spotbugs-annotations:$spotbugsVersion"
+}
+
+def manifestJson = new groovy.json.JsonSlurper().parse(file('src/main/resources/plugin.json'))
+ext.androidJar = new File(sdkDir ?: '', "platforms/$androidPlatform/android.jar")
+// d8 of the SDK build-tools can't read Java 25 class files (the extractor): use the D8 of the
+// Android Gradle Plugin the host is built with (9.2.x), from the Gradle cache
+ext.d8Jar = fileTree(System.getProperty('user.home') + '/.gradle/caches/modules-2/files-2.1/com.android.tools.build/builder') {
+    include '9.2.*/**/builder-9.2.*.jar'
+}.files.sort().last()
+ext.javaBin = System.getProperty('java.home') + '/bin/java'
+
+ext.extractDesugarConfig = tasks.register('extractDesugarConfig', Copy) {
+    from({ zipTree(configurations.desugarConfig.singleFile) }) {
+        include 'META-INF/desugar/d8/desugar.json'
+        eachFile { it.path = it.name }
+    }
+    includeEmptyDirs = false
+    into layout.buildDirectory.dir('desugar')
+}
+
+// d8: [inputs] -> [outDir]; desugar: with the host's desugared library config (min api 24)
+def d8Task(String name, Closure<List<File>> inputs, Closure<List<File>> classpath, String outDirName,
+           boolean desugar, String minApi, List deps) {
+    return tasks.register(name, Exec) {
+        dependsOn deps
+        dependsOn extractDesugarConfig
+        def outDir = layout.buildDirectory.dir(outDirName)
+        outputs.dir(outDir)
+        doFirst {
+            if (!androidJar.exists()) throw new GradleException("android.jar not found: $androidJar (set ANDROID_HOME)")
+            def out = outDir.get().asFile
+            project.delete(out)
+            out.mkdirs()
+            def cmd = [javaBin, '-Xmx2g', '-cp', d8Jar.path, 'com.android.tools.r8.D8', '--release', '--min-api', minApi, '--lib', androidJar.path, '--output', out.path]
+            if (desugar) {
+                cmd += ['--desugared-lib', layout.buildDirectory.file('desugar/desugar.json').get().asFile.path]
+            }
+            classpath().each { cmd += ['--classpath', it.path] }
+            inputs().each { cmd += it.path }
+            commandLine cmd
+        }
+    }
+}
+
+def shimJar = { project(':shim').tasks.named('jar').get().archiveFile.get().asFile }
+def implJar = { project(':impl').tasks.named('jar').get().archiveFile.get().asFile }
+def implLibs = { project(':impl').configurations.runtimeClasspath.files.toList() }
+def hostFiles = { configurations.hostApi.files.toList() }
+
+def dexShim = d8Task('dexShim', { [shimJar()] }, hostFiles, 'dex/shim', true, pluginMinSdk,
+        [':shim:jar'])
+def dexCode = d8Task('dexCode', { [implJar()] }, { hostFiles() + implLibs() }, 'dex/code', true,
+        pluginMinSdk, [':impl:jar'])
+def dexLibs = d8Task('dexLibs', implLibs, hostFiles, 'dex/libs', false, '26', [':impl:jar'])
+
+def zipCode = tasks.register('zipCode', Zip) {
+    dependsOn dexCode
+    archiveFileName = 'code.zip'
+    destinationDirectory = layout.buildDirectory.dir('impl')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    from(layout.buildDirectory.dir('dex/code'))
+}
+def zipLibs = tasks.register('zipLibs', Zip) {
+    dependsOn dexLibs
+    archiveFileName = 'libs.zip'
+    destinationDirectory = layout.buildDirectory.dir('impl')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    from(layout.buildDirectory.dir('dex/libs'))
+}
+
+tasks.register('pluginPackage', Zip) {
+    group = 'plugin'
+    dependsOn dexShim, zipCode, zipLibs
+    archiveFileName = "telegram-${manifestJson.versionCode}.ppp"
+    destinationDirectory = layout.buildDirectory.dir('repo')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    from({ zipTree(shimJar()) }) { exclude 'META-INF/MANIFEST.MF' }
+    from(layout.buildDirectory.dir('dex/shim')) { include 'classes.dex' }
+    from('src/main/resources')
+    from(layout.buildDirectory.dir('impl')) { into 'tg-impl' }
+}
+
+tasks.register('assembleRepo') {
+    group = 'plugin'
+    dependsOn 'pluginPackage'
+}

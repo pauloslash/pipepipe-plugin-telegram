@@ -1,0 +1,5 @@
+dependencies {
+    compileOnly files(rootProject.ext.extractorJar)
+    compileOnly files(System.getenv('ANDROID_HOME') + "/platforms/${androidPlatform}/android.jar")
+    compileOnly "com.github.spotbugs:spotbugs-annotations:$spotbugsVersion"
+}
