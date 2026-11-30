@@ -68,6 +68,8 @@ class ChatsKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : K
     override fun getName(): String = Kiosks.CHATS
 
     override fun getInitialPage(): InfoItemsPage<InfoItem> {
+        // the pictures of this page (QR code, chat photos) come from the local server
+        Stream.port()
         val c = MultiInfoItemsCollector(serviceId)
         val chats = runBlocking { loginOrNull(c) }
         chats?.forEach { c.commit(ChatItem(it, kind(it.kind))) }
@@ -86,7 +88,7 @@ class ChatsKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : K
     private suspend fun loginOrNull(c: MultiInfoItemsCollector): List<ChatInfo>? {
         if (Td.apiId == 0 || Td.apiHash.isEmpty()) {
             c.commit(InfoItem("status", Td.statusText()))
-            c.commit(InfoItem("help", t("Crie em my.telegram.org → API development tools e preencha api_id e api_hash nas configurações do plugin.", "Create them at my.telegram.org → API development tools and fill api_id and api_hash in the plugin settings.")))
+            c.commit(InfoItem("help", t("Pegue em my.telegram.org → API development tools", "Get them at my.telegram.org → API development tools")))
             return null
         }
         try {
@@ -102,15 +104,15 @@ class ChatsKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : K
                 InfoItem(
                     "qr",
                     t(
-                        "Escaneie com o Telegram do celular: Configurações → Dispositivos → Conectar dispositivo. Se expirar, atualize esta página.",
-                        "Scan it with Telegram on your phone: Settings → Devices → Link Desktop Device. If it expires, refresh this page.",
+                        "Escaneie no Telegram do celular: Configurações → Dispositivos → Conectar. Expirou? Atualize.",
+                        "Scan in Telegram on your phone: Settings → Devices → Link Desktop Device. Expired? Refresh.",
                     ),
                     Stream.qrUrl(link),
                 ),
             )
         }
-        c.commit(InfoItem("status", Td.statusText()))
-        c.commit(InfoItem("phone", t("Ou entre pelo telefone: configurações do plugin → 1. Telefone, 2. Código, 3. Senha.", "Or sign in by phone: plugin settings → 1. Phone, 2. Code, 3. Password.")))
+        c.commit(InfoItem("status", Auth.lastError?.let { "Telegram: $it" } ?: Td.statusText()))
+        c.commit(InfoItem("phone", t("Ou pelo telefone: configurações do plugin → 1. Telefone", "Or by phone: plugin settings → 1. Phone")))
         return null
     }
 }

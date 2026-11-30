@@ -77,12 +77,14 @@ ext.extractDesugarConfig = tasks.register('extractDesugarConfig', Copy) {
 }
 
 // d8: [inputs] -> [outDir]; desugar: with the host's desugared library config (min api 24)
-def d8Task(String name, Closure<List<File>> inputs, Closure<List<File>> classpath, String outDirName,
+def d8Task(String name, Closure<List<File>> inFiles, Closure<List<File>> cpFiles, String outDirName,
            boolean desugar, String minApi, List deps) {
     return tasks.register(name, Exec) {
         dependsOn deps
         dependsOn extractDesugarConfig
         def outDir = layout.buildDirectory.dir(outDirName)
+        inputs.files({ inFiles() })
+        inputs.files({ cpFiles() })
         outputs.dir(outDir)
         doFirst {
             if (!androidJar.exists()) throw new GradleException("android.jar not found: $androidJar (set ANDROID_HOME)")
@@ -93,8 +95,8 @@ def d8Task(String name, Closure<List<File>> inputs, Closure<List<File>> classpat
             if (desugar) {
                 cmd += ['--desugared-lib', layout.buildDirectory.file('desugar/desugar.json').get().asFile.path]
             }
-            classpath().each { cmd += ['--classpath', it.path] }
-            inputs().each { cmd += it.path }
+            cpFiles().each { cmd += ['--classpath', it.path] }
+            inFiles().each { cmd += it.path }
             commandLine cmd
         }
     }

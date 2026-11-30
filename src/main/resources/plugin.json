@@ -14,8 +14,8 @@
     {"key": "phone", "type": "string", "title": "1. Telefone (em vez do QR code)", "summary": "Com o código do país, ex.: +5511999999999. O Telegram envia um código."},
     {"key": "code", "type": "string", "title": "2. Código", "summary": "O código que chegou no Telegram (é apagado depois de usado)"},
     {"key": "password", "type": "string", "title": "3. Senha de duas etapas", "summary": "Só se a conta tiver (é apagada depois de usada)"},
-    {"key": "video_quality", "type": "string", "title": "Qualidade de vídeo preferida", "summary": "max, 1080, 720, 480, 360 ou min (as outras continuam na lista do player)", "default": "max"},
-    {"key": "scan_limit", "type": "string", "title": "Até onde ler cada chat", "summary": "all (até 6000 mensagens), n300, n1000, n3000, d30, d90, d180 ou d365 (dias)", "default": "all"},
+    {"key": "video_quality", "type": "string", "title": "Qualidade preferida: max, 1080, 720, 480, 360 ou min", "summary": "max, 1080, 720, 480, 360 ou min (as outras continuam na lista do player)", "default": "max"},
+    {"key": "scan_limit", "type": "string", "title": "Até onde ler cada chat: all, n300, n1000, n3000, d30, d90, d180, d365", "summary": "all (até 6000 mensagens), n300, n1000, n3000, d30, d90, d180 ou d365 (dias)", "default": "all"},
     {"key": "gifs", "type": "boolean", "title": "Mostrar GIFs do Telegram", "summary": "Lista os GIFs (MP4 sem som) junto com os vídeos", "default": false},
     {"key": "logout", "type": "boolean", "title": "Sair da conta", "summary": "Ligue para encerrar a sessão deste aparelho no Telegram", "default": false},
     {"key": "tdlib_url", "type": "string", "title": "Endereço da TDLib (avançado)", "summary": "Vazio: o padrão (GitHub). Só para testes."}

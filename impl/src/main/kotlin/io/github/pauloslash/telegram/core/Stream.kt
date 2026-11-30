@@ -230,6 +230,8 @@ object Stream {
         val seg = path.trim('/').split('/')
         val bytes = runCatching {
             if (seg.getOrNull(0) == "qr") {
+                // qr/test.png: a sample, to check the rendering without a login going on
+                if (seg.getOrNull(1) == "test.png") return@runCatching qrPng("tg://login?token=test")
                 return@runCatching Auth.qrLink?.let { qrPng(it) }
             }
             runBlocking {

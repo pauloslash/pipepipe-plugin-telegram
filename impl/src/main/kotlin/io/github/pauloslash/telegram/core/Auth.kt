@@ -22,6 +22,9 @@ object Auth {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** The last refusal of a login step (e.g. API_ID_INVALID), shown on the login page. */
+    @Volatile var lastError: String? = null
+
     /** The tg://login link to show as a QR code, while waiting for it to be scanned. */
     val qrLink: String?
         get() = Td.auth?.takeIf { it.type == "authorizationStateWaitOtherDeviceConfirmation" }?.str("link")
@@ -56,6 +59,7 @@ object Auth {
             if (ok.isNotEmpty()) Td.toast(ok)
         } catch (e: Exception) {
             Log.w(Td.TAG, "auth step", e)
+            lastError = e.message
             Td.toast("Telegram: ${e.message}")
         }
     }
@@ -89,7 +93,8 @@ object Auth {
         Td.awaitState()
         if (Td.authType == "authorizationStateWaitPhoneNumber" && value(PHONE) == null) {
             runCatching { Td.call(td("requestQrCodeAuthentication", "other_user_ids" to emptyList<Long>())) }
-                .onFailure { Log.w(Td.TAG, "QR", it) }
+                .onSuccess { lastError = null }
+                .onFailure { Log.w(Td.TAG, "QR: ${it.message}"); lastError = it.message }
             repeat(50) {
                 qrLink?.let { return it }
                 delay(100)
@@ -105,6 +110,7 @@ object Auth {
     }
 
     fun onReady() {
+        lastError = null
         Td.settings.putString(PHONE, "")
         Td.settings.putString(CODE, "")
         Td.settings.putString(PASSWORD, "")

@@ -68,7 +68,27 @@ public final class TelegramPlugin implements PipePipePlugin {
             }
             path.append(out.getAbsolutePath());
         }
+        // code of older versions of the plugin
+        final File[] old = dir.getParentFile().listFiles();
+        if (old != null) {
+            for (final File f : old) {
+                if (!f.getName().equals(version)) {
+                    deleteTree(f);
+                }
+            }
+        }
         return new ChildFirstLoader(path.toString(), TelegramPlugin.class.getClassLoader());
+    }
+
+    private static void deleteTree(final File f) {
+        final File[] children = f.listFiles();
+        if (children != null) {
+            for (final File c : children) {
+                deleteTree(c);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     /** The installed package file (size and date): changes with every plugin update. */
