@@ -32,6 +32,7 @@ object Auth {
 
     /** Called for every changed plugin setting. */
     fun onSetting(key: String) {
+        Log.i(Td.TAG, "setting changed: $key")
         when (key) {
             "api_id", "api_hash" -> scope.launch {
                 runCatching { Td.reconfigure() }
@@ -87,6 +88,18 @@ object Auth {
             lastError = friendly(e.message)
             Td.toast("Telegram: $lastError")
         }
+    }
+
+    /**
+     * A code in the settings that was not checked yet: Android does not report a value saved
+     * again unchanged, so the login page (and new API keys) look for it too.
+     */
+    fun resumeCode() {
+        val code = value(CODE) ?: return
+        if (Td.authType != "authorizationStateWaitCode") return
+        Log.i(Td.TAG, "pending code found in the settings")
+        Td.settings.putString(CODE, "")
+        scope.launch { checkCode(code.filter { it.isDigit() }.ifEmpty { code }) }
     }
 
     /** Sends the login code and always says what happened (success was silent before). */
@@ -145,6 +158,7 @@ object Auth {
      * change and when the login page is shown.
      */
     fun resumePhone() {
+        resumeCode()
         val phone = value(PHONE) ?: return
         if (phoneBusy || Td.ready || Td.apiId == 0 || Td.apiHash.isEmpty()) return
         val sentTo = Td.auth?.obj("code_info")?.str("phone_number")?.filter { it.isDigit() }
