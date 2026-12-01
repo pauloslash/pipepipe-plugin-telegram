@@ -118,13 +118,13 @@ class ChatsKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : K
     }
 }
 
-/** The latest videos of all chats. */
+/** The latest videos of all chats (see [RecentFeed]). */
 class RecentKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : KioskExtractor<StreamInfoItem>(service, lh, id) {
     override fun onFetchPage(downloader: Downloader) = Unit
     override fun getName(): String = Kiosks.RECENT
     override fun getInitialPage(): InfoItemsPage<StreamInfoItem> = getPage(Page(url, ""))
     override fun getPage(page: Page?): InfoItemsPage<StreamInfoItem> = Content.blocking {
-        val (vids, next) = Content.searchVideos("", page?.id ?: "")
+        val (vids, next) = RecentFeed.page(page?.id ?: "")
         val c = StreamInfoItemsCollector(serviceId)
         vids.forEach { c.commit(VidItem(it, Content.title(it.chatId))) }
         InfoItemsPage(c, if (next.isNotEmpty() && vids.isNotEmpty()) Page(url, next) else null)
