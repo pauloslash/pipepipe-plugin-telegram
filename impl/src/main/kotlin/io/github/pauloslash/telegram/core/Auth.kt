@@ -52,11 +52,7 @@ object Auth {
             PASSWORD -> value(PASSWORD)?.let { pw ->
                 // never keep the password
                 Td.settings.putString(PASSWORD, "")
-                scope.launch {
-                    step(t("Telegram: senha aceita, conectando…", "Telegram: password accepted, signing in…")) {
-                        Td.call(td("checkAuthenticationPassword", "password" to pw))
-                    }
-                }
+                scope.launch { checkPassword(pw) }
             }
             RESEND -> if (Td.settings.getBoolean(RESEND)) {
                 Td.settings.putBoolean(RESEND, false)
@@ -100,6 +96,19 @@ object Auth {
         Log.i(Td.TAG, "pending code found in the settings")
         Td.settings.putString(CODE, "")
         scope.launch { checkCode(code.filter { it.isDigit() }.ifEmpty { code }) }
+    }
+
+    /** The two-step password saved while the change was not reported (see [resumeCode]). */
+    fun resumePassword() {
+        if (Td.authType != "authorizationStateWaitPassword") return
+        val pw = value(PASSWORD) ?: return
+        Log.i(Td.TAG, "pending password found in the settings")
+        Td.settings.putString(PASSWORD, "")
+        scope.launch { checkPassword(pw) }
+    }
+
+    private suspend fun checkPassword(pw: String) = step(t("Telegram: senha aceita, conectando…", "Telegram: password accepted, signing in…")) {
+        Td.call(td("checkAuthenticationPassword", "password" to pw))
     }
 
     /** Sends the login code and always says what happened (success was silent before). */
@@ -159,8 +168,11 @@ object Auth {
      */
     fun resumePhone() {
         resumeCode()
+        resumePassword()
         val phone = value(PHONE) ?: return
         if (phoneBusy || Td.ready || Td.apiId == 0 || Td.apiHash.isEmpty()) return
+        // past the phone step (code accepted, password asked): nothing to resend
+        if (Td.authType == "authorizationStateWaitPassword") return
         val sentTo = Td.auth?.obj("code_info")?.str("phone_number")?.filter { it.isDigit() }
         if (Td.authType == "authorizationStateWaitCode" && sentTo == phone.filter { it.isDigit() }) return
         // a number Telegram refused is not retried by itself (only when typed again)
@@ -240,7 +252,9 @@ object Auth {
     }
 
     fun onPasswordAsked() {
-        if (value(PASSWORD) == null) {
+        if (value(PASSWORD) != null) {
+            resumePassword()
+        } else {
             Td.toast(t("Informe a senha de duas etapas nas configurações do plugin Telegram.", "Enter the two-step password in the Telegram plugin settings."))
         }
     }
