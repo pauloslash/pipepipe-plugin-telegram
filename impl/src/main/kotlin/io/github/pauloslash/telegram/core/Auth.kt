@@ -46,12 +46,16 @@ object Auth {
             }
             CODE -> value(CODE)?.let { code ->
                 Td.settings.putString(CODE, "")
-                scope.launch { step { Td.call(td("checkAuthenticationCode", "code" to code)) } }
+                scope.launch { checkCode(code.filter { it.isDigit() }.ifEmpty { code }) }
             }
             PASSWORD -> value(PASSWORD)?.let { pw ->
                 // never keep the password
                 Td.settings.putString(PASSWORD, "")
-                scope.launch { step { Td.call(td("checkAuthenticationPassword", "password" to pw)) } }
+                scope.launch {
+                    step(t("Telegram: senha aceita, conectando…", "Telegram: password accepted, signing in…")) {
+                        Td.call(td("checkAuthenticationPassword", "password" to pw))
+                    }
+                }
             }
             RESEND -> if (Td.settings.getBoolean(RESEND)) {
                 Td.settings.putBoolean(RESEND, false)
@@ -80,9 +84,56 @@ object Auth {
             if (ok.isNotEmpty()) Td.toast(ok)
         } catch (e: Exception) {
             Log.w(Td.TAG, "auth step", e)
-            lastError = e.message
-            Td.toast("Telegram: ${e.message}")
+            lastError = friendly(e.message)
+            Td.toast("Telegram: $lastError")
         }
+    }
+
+    /** Sends the login code and always says what happened (success was silent before). */
+    private suspend fun checkCode(code: String) = step {
+        lastError = null
+        Log.i(Td.TAG, "login code (${code.length} chars), state ${Td.authType}")
+        Td.toast(t("Telegram: conferindo o código…", "Telegram: checking the code…"))
+        Td.awaitState()
+        if (Td.ready) {
+            Td.toast(t("Telegram: já conectado.", "Telegram: already signed in."))
+            return@step
+        }
+        if (Td.authType != "authorizationStateWaitCode") {
+            error(t("Nenhum código pendente (${Td.statusText()}). Informe o telefone de novo (1. Telefone).", "No code pending (${Td.statusText()}). Enter the phone again (1. Phone)."))
+        }
+        Td.call(td("checkAuthenticationCode", "code" to code))
+        // the new state comes right after the answer
+        repeat(50) {
+            when (Td.authType) {
+                "authorizationStateReady" -> {
+                    Td.toast(t("Telegram: conectado! Volte e atualize a página do Telegram.", "Telegram: signed in! Go back and refresh the Telegram page."))
+                    return@step
+                }
+                "authorizationStateWaitPassword" -> {
+                    Td.toast(t("Telegram: código aceito. Agora informe a senha de duas etapas (3. Senha).", "Telegram: code accepted. Now enter the two-step password (3. Password)."))
+                    return@step
+                }
+                "authorizationStateWaitCode" -> Unit
+                else -> {
+                    Td.toast("Telegram: " + Td.statusText())
+                    return@step
+                }
+            }
+            delay(100)
+        }
+        Td.toast("Telegram: " + Td.statusText())
+    }
+
+    /** Telegram's error codes in words, for the most common login mistakes. */
+    private fun friendly(msg: String?): String? = when {
+        msg == null -> null
+        msg.contains("PHONE_CODE_INVALID") -> t("código errado. Confira e digite de novo (2. Código).", "wrong code. Check it and type it again (2. Code).")
+        msg.contains("PHONE_CODE_EXPIRED") -> t("código expirado. Informe o telefone de novo para receber outro.", "code expired. Enter the phone again to get a new one.")
+        msg.contains("PASSWORD_HASH_INVALID") -> t("senha de duas etapas errada (3. Senha).", "wrong two-step password (3. Password).")
+        msg.contains("PHONE_NUMBER_INVALID") -> t("número de telefone inválido (use +55 e o DDD).", "invalid phone number (include the country code).")
+        msg.contains("FLOOD_WAIT") || msg.contains("Too Many Requests") -> t("muitas tentativas; espere um pouco e tente de novo ($msg).", "too many attempts; wait and try again ($msg).")
+        else -> msg
     }
 
     @Volatile private var phoneBusy = false

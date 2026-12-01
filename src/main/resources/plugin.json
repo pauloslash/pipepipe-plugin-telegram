@@ -1,8 +1,8 @@
 {
   "pluginId": "io.github.pauloslash.telegram",
   "name": "Telegram",
-  "versionCode": 3,
-  "versionName": "1.0.2",
+  "versionCode": 4,
+  "versionName": "1.0.3",
   "apiVersion": "1.0",
   "author": "pauloslash",
   "entryClass": "io.github.pauloslash.telegram.TelegramPlugin",
