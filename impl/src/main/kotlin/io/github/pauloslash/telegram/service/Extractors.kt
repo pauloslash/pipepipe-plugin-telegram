@@ -266,14 +266,14 @@ class VideoExtractor(service: StreamingService, lh: LinkHandler) : StreamExtract
     override fun getAudioStreams(): List<AudioStream> = emptyList()
     override fun getVideoOnlyStreams(): List<VideoStream> = emptyList()
 
-    /** Every version Telegram has of the video; the one of the quality setting first. */
+    /** The versions Telegram has of the video, none above the quality limit; the chosen one first. */
     override fun getVideoStreams(): List<VideoStream> {
         val format = when {
             vid.mime.contains("webm") -> MediaFormat.WEBM
             vid.mime.contains("mp4") || vid.name.endsWith(".mp4", true) -> MediaFormat.MPEG_4
             else -> null
         }
-        return Quality.order(vid.qualities).map { q ->
+        return Quality.capped(vid.qualities).map { q ->
             VideoStream.Builder()
                 .setId("tg-${q.fileId}")
                 .setContent(Stream.url(vid, q), true)

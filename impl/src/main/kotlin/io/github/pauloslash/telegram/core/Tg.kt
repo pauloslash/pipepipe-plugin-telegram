@@ -82,6 +82,19 @@ object Quality {
         }
         return listOf(pick) + (qs - pick)
     }
+
+    /**
+     * The versions the player may use: none above the limit (the player picks by its own
+     * "default resolution", so a version left in the list could be opened). The chosen one first.
+     */
+    fun capped(qs: List<VidFile>, setting: String = current): List<VidFile> {
+        val ordered = order(qs, setting)
+        if (setting == "max" || ordered.size < 2) return ordered
+        val pick = ordered.first()
+        val limit = if (setting == "min") pick.height else maxOf(setting.toIntOrNull() ?: Int.MAX_VALUE, pick.height)
+        // versions of unknown height (0) cannot be judged: only the chosen one stays then
+        return ordered.filter { it == pick || it.height in 1..limit }
+    }
 }
 
 data class ChatInfo(val id: Long, val title: String, val username: String, val photoFileId: Int, val kind: String)
