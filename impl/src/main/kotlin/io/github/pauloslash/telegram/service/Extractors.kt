@@ -98,6 +98,7 @@ class ChatsKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : K
             return null
         }
         if (Td.ready) return Tg.myChats()
+        Auth.resumePhone()
         val link = Auth.requestQr()
         if (link != null) {
             c.commit(

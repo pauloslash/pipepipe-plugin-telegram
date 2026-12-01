@@ -33,9 +33,17 @@ object Auth {
     /** Called for every changed plugin setting. */
     fun onSetting(key: String) {
         when (key) {
-            "api_id", "api_hash" -> scope.launch { runCatching { Td.reconfigure() } }
+            "api_id", "api_hash" -> scope.launch {
+                runCatching { Td.reconfigure() }
+                // a phone typed before the keys: go on with it now
+                failedPhone = null
+                resumePhone()
+            }
             "tdlib_url" -> Unit
-            PHONE -> value(PHONE)?.let { phone -> scope.launch { phone(phone) } }
+            PHONE -> value(PHONE)?.let { phone ->
+                failedPhone = null
+                scope.launch { phone(phone) }
+            }
             CODE -> value(CODE)?.let { code ->
                 Td.settings.putString(CODE, "")
                 scope.launch { step { Td.call(td("checkAuthenticationCode", "code" to code)) } }
@@ -77,8 +85,38 @@ object Auth {
         }
     }
 
-    private suspend fun phone(phone: String) = step {
+    @Volatile private var phoneBusy = false
+    @Volatile private var failedPhone: String? = null
+
+    /**
+     * A phone number in the settings that was not sent yet (typed before the API keys, or the
+     * same number saved again, which Android does not report as a change). Called when the keys
+     * change and when the login page is shown.
+     */
+    fun resumePhone() {
+        val phone = value(PHONE) ?: return
+        if (phoneBusy || Td.ready || Td.apiId == 0 || Td.apiHash.isEmpty()) return
+        val sentTo = Td.auth?.obj("code_info")?.str("phone_number")?.filter { it.isDigit() }
+        if (Td.authType == "authorizationStateWaitCode" && sentTo == phone.filter { it.isDigit() }) return
+        // a number Telegram refused is not retried by itself (only when typed again)
+        if (failedPhone == phone) return
+        scope.launch { phone(phone) }
+    }
+
+    private suspend fun phone(phone: String) {
+        if (phoneBusy) return
+        phoneBusy = true
+        try {
+            phoneStep(phone)
+            if (lastError != null) failedPhone = phone
+        } finally {
+            phoneBusy = false
+        }
+    }
+
+    private suspend fun phoneStep(phone: String) = step {
         lastError = null
+        Log.i(Td.TAG, "phone login")
         Td.awaitState()
         if (Td.ready) {
             Td.settings.putString(PHONE, "")

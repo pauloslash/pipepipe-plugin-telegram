@@ -181,7 +181,10 @@ object Td {
         b.send(req.toString()) { r ->
             val o = runCatching { Json.parseToJsonElement(r).jsonObject }.getOrNull() ?: return@send
             Log.i(TAG, "setTdlibParameters: ${o.type} ${o.str("message")}")
-            if (o.type == "error") toast("Telegram: ${o.str("message")}")
+            // "Unexpected setTdlibParameters": the keys were already taken (sent twice), harmless
+            if (o.type == "error" && !o.str("message").contains("Unexpected", ignoreCase = true)) {
+                toast("Telegram: ${o.str("message")}")
+            }
         }
         return true
     }
