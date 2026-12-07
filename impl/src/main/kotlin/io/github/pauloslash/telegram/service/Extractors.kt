@@ -72,7 +72,8 @@ class ChatsKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : K
         Stream.port()
         val c = MultiInfoItemsCollector(serviceId)
         val chats = runBlocking { loginOrNull(c) }
-        chats?.forEach { c.commit(ChatItem(it, kind(it.kind))) }
+        val allowed = runBlocking { MenuChats.allowed() }
+        chats?.filter { allowed == null || it.id in allowed }?.forEach { c.commit(ChatItem(it, kind(it.kind))) }
         return InfoItemsPage(c, null)
     }
 
@@ -126,8 +127,22 @@ class RecentKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : 
     override fun getPage(page: Page?): InfoItemsPage<StreamInfoItem> = Content.blocking {
         val (vids, next) = RecentFeed.page(page?.id ?: "")
         val c = StreamInfoItemsCollector(serviceId)
-        vids.forEach { c.commit(VidItem(it, Content.title(it.chatId))) }
+        val allowed = MenuChats.allowed()
+        vids.filter { allowed == null || it.chatId in allowed }.forEach { c.commit(VidItem(it, Content.title(it.chatId))) }
         InfoItemsPage(c, if (next.isNotEmpty() && vids.isNotEmpty()) Page(url, next) else null)
+    }
+}
+
+/** A chat chosen for the menu ("Chats no menu"): its videos; the kiosk id is its name. */
+class MenuChatKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : KioskExtractor<StreamInfoItem>(service, lh, id) {
+    override fun onFetchPage(downloader: Downloader) = Unit
+    override fun getName(): String = id
+    override fun getInitialPage(): InfoItemsPage<StreamInfoItem> = getPage(null)
+    override fun getPage(page: Page?): InfoItemsPage<StreamInfoItem> = Content.blocking {
+        Stream.port()
+        val chat = MenuChats.chatOf(id)
+        val (vids, next) = slice(Content.videos(chat.id), page, url)
+        videosPage(service, vids, chat.title, next)
     }
 }
 
@@ -138,7 +153,10 @@ class ChatExtractor(service: StreamingService, lh: ListLinkHandler) : ChannelExt
     private val chatId get() = chatIdOf(id)
 
     override fun onFetchPage(downloader: Downloader) {
-        chat = Content.blocking { Content.chat(chatId) }
+        chat = Content.blocking {
+            MenuChats.check(chatId)
+            Content.chat(chatId)
+        }
     }
 
     override fun getName(): String = chat.title
@@ -173,6 +191,7 @@ class ChatTabExtractor(service: StreamingService, lh: ListLinkHandler) : Channel
     override fun getInitialPage(): InfoItemsPage<InfoItem> = getPage(null)
 
     override fun getPage(page: Page?): InfoItemsPage<InfoItem> = Content.blocking {
+        MenuChats.check(chatId)
         val title = Content.title(chatId)
         val c = MultiInfoItemsCollector(serviceId)
         val next: Page? = when (tab) {
@@ -213,6 +232,7 @@ class GroupExtractor(service: StreamingService, lh: ListLinkHandler) : PlaylistE
 
     override fun onFetchPage(downloader: Downloader) {
         Content.blocking {
+            MenuChats.check(chatId)
             group = Content.group(chatId, key)
             title = Content.title(chatId)
         }
@@ -247,6 +267,7 @@ class VideoExtractor(service: StreamingService, lh: LinkHandler) : StreamExtract
         val parts = id.split('/')
         if (parts.size != 2) throw ParsingException("Vídeo inválido: $id")
         Content.blocking {
+            MenuChats.check(chatIdOf(parts[0]))
             vid = Tg.message(chatIdOf(parts[0]), parts[1].toLong())
                 ?: throw ContentNotAvailableException(t("A mensagem não tem vídeo.", "The message has no video."))
             title = Content.title(vid.chatId)
@@ -301,11 +322,14 @@ class TgSearchExtractor(service: StreamingService, lh: SearchQueryHandler) : Sea
     override fun getPageInternal(page: Page?): InfoItemsPage<InfoItem> = Content.blocking {
         val c = MultiInfoItemsCollector(serviceId)
         if (chats) {
-            Content.searchChats(searchString).forEach { c.commit(ChatItem(it)) }
+            // with the list hidden: only the menu chats
+            val allowed = MenuChats.allowed()
+            Content.searchChats(searchString).filter { allowed == null || it.id in allowed }.forEach { c.commit(ChatItem(it)) }
             InfoItemsPage(c, null)
         } else {
+            val allowed = MenuChats.allowed()
             val (vids, next) = Content.searchVideos(searchString, page?.id ?: "")
-            vids.forEach { c.commit(VidItem(it, Content.title(it.chatId))) }
+            vids.filter { allowed == null || it.chatId in allowed }.forEach { c.commit(VidItem(it, Content.title(it.chatId))) }
             InfoItemsPage(c, if (next.isNotEmpty() && vids.isNotEmpty()) Page(url, next) else null)
         }
     }

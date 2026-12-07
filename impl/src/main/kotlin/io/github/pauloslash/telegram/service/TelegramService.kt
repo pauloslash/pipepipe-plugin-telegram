@@ -39,9 +39,19 @@ class TelegramService(id: Int) : StreamingService(id, NAME, listOf(MediaCapabili
     override fun getKioskList(): KioskList {
         val list = KioskList(this)
         try {
-            list.addKioskEntry({ s, url, id -> ChatsKiosk(s, KioskLH.fromUrl(url), id) }, KioskLH, Kiosks.CHATS)
-            list.addKioskEntry({ s, url, id -> RecentKiosk(s, KioskLH.fromUrl(url), id) }, KioskLH, Kiosks.RECENT)
-            list.setDefaultKiosk(Kiosks.CHATS)
+            // "Chats" and "Recentes" (unless hidden by the setting), then the chats chosen for the menu
+            val listShown = MenuChats.listShown()
+            val chats = MenuChats.names().filter { it != Kiosks.CHATS && it != Kiosks.RECENT }.distinct()
+            if (listShown || chats.isEmpty()) {
+                list.addKioskEntry({ s, url, id -> ChatsKiosk(s, KioskLH.fromUrl(url), id) }, KioskLH, Kiosks.CHATS)
+            }
+            if (listShown) {
+                list.addKioskEntry({ s, url, id -> RecentKiosk(s, KioskLH.fromUrl(url), id) }, KioskLH, Kiosks.RECENT)
+            }
+            for (name in chats) {
+                list.addKioskEntry({ s, url, id -> MenuChatKiosk(s, KioskLH.fromUrl(url), id) }, KioskLH, name)
+            }
+            list.setDefaultKiosk(if (listShown || chats.isEmpty()) Kiosks.CHATS else chats.first())
         } catch (e: Exception) {
             throw ExtractionException(e)
         }

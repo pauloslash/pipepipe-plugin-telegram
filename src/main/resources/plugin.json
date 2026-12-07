@@ -1,8 +1,8 @@
 {
   "pluginId": "io.github.pauloslash.telegram",
   "name": "Telegram",
-  "versionCode": 9,
-  "versionName": "1.0.8",
+  "versionCode": 10,
+  "versionName": "1.1.0",
   "apiVersion": "1.0",
   "author": "pauloslash",
   "entryClass": "io.github.pauloslash.telegram.TelegramPlugin",
@@ -22,6 +22,9 @@
     {"key": "gifs", "type": "boolean", "title": "Mostrar GIFs do Telegram", "summary": "Lista os GIFs (MP4 sem som) junto com os vídeos", "default": false},
     {"key": "logout", "type": "boolean", "title": "Sair da conta", "summary": "Ligue para encerrar a sessão deste aparelho no Telegram", "default": false},
     {"key": "tdlib_url", "type": "string", "title": "Endereço da TDLib (avançado)", "summary": "Vazio: o padrão (GitHub). Só para testes."},
+    {"key": "show_chat_list", "type": "boolean", "title": "Mostrar \"Chats\" e \"Recentes\" no menu", "summary": "Desligado: o menu mostra só os chats escolhidos em \"Chats no menu\", a busca procura só neles e os outros chats não abrem. Junto com a senha das configurações, impede abrir outros chats", "default": true},
+    {"key": "menu_chats", "type": "string", "title": "Chats no menu", "summary": "Nomes dos chats (como aparecem em Chats), separados por vírgula, na ordem do menu. Cada um vira uma lista com os vídeos dele"},
+    {"key": "choose_menu_chats", "type": "boolean", "title": "Escolher chats do menu da lista", "summary": "Ligue para abrir a lista dos seus chats e marcar quais aparecem no menu. Preenche \"Chats no menu\"", "default": false},
     {"key": "telegram_settings_lock", "type": "boolean", "title": "Senha das configurações", "summary": "Ligue para definir, trocar ou remover a senha. Com senha, ela é pedida sempre que estas configurações abrirem", "default": false}
   ]
 }

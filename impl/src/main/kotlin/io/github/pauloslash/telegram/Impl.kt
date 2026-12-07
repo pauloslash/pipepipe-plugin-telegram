@@ -3,6 +3,7 @@ package io.github.pauloslash.telegram
 import android.app.Application
 import io.github.pauloslash.telegram.core.Auth
 import io.github.pauloslash.telegram.core.Td
+import io.github.pauloslash.telegram.service.MenuChats
 import io.github.pauloslash.telegram.service.TelegramService
 import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.plugin.PluginContext
@@ -12,7 +13,11 @@ object Impl {
     @JvmStatic
     fun create(serviceId: Int, context: PluginContext, app: Application): StreamingService {
         Td.init(app, context.preferences)
-        context.preferences.addChangeListener { key -> Auth.onSetting(key) }
+        MenuChats.watch(app)
+        context.preferences.addChangeListener { key ->
+            Auth.onSetting(key)
+            MenuChats.onSetting(key, app)
+        }
         return TelegramService(serviceId)
     }
 }
