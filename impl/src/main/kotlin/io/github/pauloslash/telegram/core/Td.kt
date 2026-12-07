@@ -44,6 +44,8 @@ object Td {
     fun init(app: Application, settings: PluginPreferences) {
         this.app = app
         this.settings = settings
+        // the settings password (none until set)
+        runCatching { SettingsLock.install(settings, "telegram_settings_lock", arrayOf("Senha das configurações", "Senha atual", "Nova senha (vazia = sem senha)", "Repita a nova senha", "Senha errada", "As senhas não são iguais", "Senha salva", "Senha removida", "Digite a senha das configurações", "Abra as configurações de novo e tente outra vez")) }
     }
 
     val apiId: Int get() = settings.getString("api_id")?.trim()?.toIntOrNull() ?: 0
