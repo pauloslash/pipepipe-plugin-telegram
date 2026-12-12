@@ -244,8 +244,16 @@ object Numbering {
 object Tg {
     private const val SCAN_LIMIT = 3000
     private const val SCAN_TTL = 10 * 60 * 1000L
-    /** A scan saved on disk is completed with the new messages; after this it is read again whole. */
-    private const val DISK_TTL = 24 * 3600 * 1000L
+    /**
+     * A scan saved on disk is completed with the new messages; after "full_rescan_hours" (5 by
+     * default) it is read again whole, which drops deleted messages and takes edits. 0 = always whole.
+     */
+    const val PREF_RESCAN = "full_rescan_hours"
+    private const val DEFAULT_RESCAN_H = 5.0
+
+    private val diskTtl: Long
+        get() = ((runCatching { Td.settings.getString(PREF_RESCAN) }.getOrNull()?.trim()?.replace(',', '.')?.toDoubleOrNull()
+            ?.coerceAtLeast(0.0) ?: DEFAULT_RESCAN_H) * 3600_000).toLong()
     /** Saved scans not used for this long are deleted by [trimScans]. */
     private const val DISK_KEEP = 14 * 24 * 3600 * 1000L
     private const val SCAN_FORMAT = 1
@@ -478,7 +486,7 @@ object Tg {
      * The chat's videos and photos (from TDLib's search filters, fast), or with [texts] its whole
      * history in order (needed when covers and descriptions come in separate messages).
      * Kept 10 min in memory and on disk: the next time only the messages newer than the saved ones
-     * are read (the whole chat again once a day, to drop deleted messages), so a big chat opens
+     * are read (the whole chat again every "full_rescan_hours", to drop deleted messages), so a big chat opens
      * at once after the first time. The searches of the three filters run together.
      * [gifs]: Telegram GIFs too (as videos with [Vid.gif]). [full]: as far back as [Parts] needs.
      */
@@ -489,7 +497,8 @@ object Tg {
         val hit = scans[key]
         val now = System.currentTimeMillis()
         if (hit != null && !refresh && now - hit.first < SCAN_TTL) return hit.second
-        val saved = loadSaved(key)?.takeIf { now - it.at in 0 until DISK_TTL }
+        val ttl = diskTtl
+        val saved = if (ttl > 0) loadSaved(key)?.takeIf { now - it.at in 0 until ttl } else null
         // messages at or below this id are already in [saved]
         val stopAt = saved?.newest ?: 0L
         val vids = LinkedHashMap<Long, Vid>()

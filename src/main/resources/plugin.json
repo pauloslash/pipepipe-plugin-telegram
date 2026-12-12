@@ -1,8 +1,8 @@
 {
   "pluginId": "io.github.pauloslash.telegram",
   "name": "Telegram",
-  "versionCode": 11,
-  "versionName": "1.2.0",
+  "versionCode": 12,
+  "versionName": "1.2.1",
   "apiVersion": "1.0",
   "author": "pauloslash",
   "entryClass": "io.github.pauloslash.telegram.TelegramPlugin",
@@ -17,6 +17,7 @@
     {"key": "password", "type": "string", "title": "3. Senha de duas etapas", "summary": "Só se a conta tiver (é apagada depois de usada)"},
     {"key": "video_quality", "type": "string", "title": "Qualidade máxima: max, 1080, 720, 480, 360 ou min", "summary": "As versões acima desta não aparecem no player (se só houver acima, fica a menor). max = sem limite", "default": "max"},
     {"key": "scan_limit", "type": "string", "title": "Até onde ler cada chat: all, n300, n1000, n3000, d30, d90, d180, d365", "summary": "all (até 6000 mensagens), n300, n1000, n3000, d30, d90, d180 ou d365 (dias)", "default": "all"},
+    {"key": "full_rescan_hours", "type": "string", "title": "Releitura completa dos chats (horas)", "summary": "A lista de cada chat fica salva e, ao abrir, só as mensagens novas são lidas. A cada este número de horas o chat é lido inteiro de novo, o que tira da lista os vídeos apagados e atualiza legendas editadas. Aceita fração (0.5 = meia hora). 0 = sempre ler o chat inteiro (mais lento)", "default": "5"},
     {"key": "recent_per_chat", "type": "string", "title": "Recentes: máximo de vídeos por chat", "summary": "Quantos vídeos de cada chat entram na aba Recentes (para um canal muito ativo não ocupar tudo). 0 = sem limite", "default": "5"},
     {"key": "recent_files", "type": "boolean", "title": "Recentes: incluir vídeos enviados como arquivo", "summary": "Também lista os vídeos mandados como documento (.mp4, .mkv...). A aba fica um pouco mais lenta", "default": "true"},
     {"key": "gifs", "type": "boolean", "title": "Mostrar GIFs do Telegram", "summary": "Lista os GIFs (MP4 sem som) junto com os vídeos", "default": false},
