@@ -41,6 +41,14 @@ object Td {
     /** Internal state, not shown to the user. */
     val prefs: SharedPreferences by lazy { app.getSharedPreferences("plugin_telegram", 0) }
 
+    /**
+     * What must survive "Clear cache": the login and the chat/message database, and the library.
+     * Everything that can be fetched again (videos, thumbnails, photos, the log, the list cache)
+     * lives in [cacheDir], which Android's "Clear cache" empties.
+     */
+    val dataDir: File get() = File(app.filesDir, "plugin-telegram")
+    val cacheDir: File get() = File(app.cacheDir, "plugin-telegram")
+
     fun init(app: Application, settings: PluginPreferences) {
         this.app = app
         this.settings = settings
@@ -101,7 +109,8 @@ object Td {
             System.load(lib.absolutePath)
             loadError = null
             val c = JsonClient()
-            val log = File(app.filesDir, "plugin-telegram/td.log").apply { parentFile!!.mkdirs() }
+            moveOldFiles()
+            val log = File(cacheDir, "td.log").apply { parentFile!!.mkdirs() }
             c.execute(td("setLogStream", "log_stream" to td("logStreamFile", "path" to log.absolutePath, "max_file_size" to 2_000_000, "redirect_stderr" to false)).toString())
             c.execute(td("setLogVerbosityLevel", "new_verbosity_level" to 1).toString())
             bridge = TdBridge(c) { onUpdate(it) }.also { b -> b.reopen = { !idleStop } }
@@ -117,9 +126,22 @@ object Td {
         return true
     }
 
+    /**
+     * Up to 1.1.0 the downloaded files and the log were kept with the app data (where "Clear cache"
+     * does not reach): they are thrown away once, TDLib downloads again what it needs.
+     */
+    private fun moveOldFiles() {
+        runCatching {
+            File(dataDir, "files").takeIf { it.exists() }?.deleteRecursively()
+            File(dataDir, "td.log").delete()
+            File(dataDir, "td.log.old").delete()
+        }
+    }
+
     private fun startIdleWatch() = thread(name = "tdlib-idle", isDaemon = true) {
         while (true) {
             Thread.sleep(60_000)
+            runCatching { Stream.releaseIdle() }
             val b = bridge ?: continue
             if (!b.closed && ready && activeStreams == 0 && System.currentTimeMillis() - lastUse > IDLE_MS) {
                 Log.i(TAG, "closing TDLib (unused)")
@@ -162,12 +184,11 @@ object Td {
         val b = bridge ?: return false
         if (authType != "authorizationStateWaitTdlibParameters" || apiId == 0 || apiHash.isEmpty()) return false
         sentKeys = "$apiId:$apiHash"
-        val dir = File(app.filesDir, "plugin-telegram")
         val req = td(
             "setTdlibParameters",
             "use_test_dc" to USE_TEST_DC,
-            "database_directory" to File(dir, "db").absolutePath,
-            "files_directory" to File(dir, "files").absolutePath,
+            "database_directory" to File(dataDir, "db").absolutePath,
+            "files_directory" to File(cacheDir, "files").absolutePath,
             "database_encryption_key" to "",
             "use_file_database" to true,
             "use_chat_info_database" to true,

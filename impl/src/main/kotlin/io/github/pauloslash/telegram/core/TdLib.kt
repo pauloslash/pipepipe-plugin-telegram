@@ -34,7 +34,7 @@ object TdLib {
             t("Arquitetura sem TDLib: ${Build.SUPPORTED_ABIS.joinToString()}", "No TDLib for ${Build.SUPPORTED_ABIS.joinToString()}"),
         )
         val sha = SHA256.getValue(abi)
-        val dir = File(app.filesDir, "plugin-telegram/lib").apply { mkdirs() }
+        val dir = File(Td.dataDir, "lib").apply { mkdirs() }
         val out = File(dir, "libtdjsonjava-$VERSION-$abi-${sha.take(12)}.so")
         if (out.isFile) return out
         // older versions of the library

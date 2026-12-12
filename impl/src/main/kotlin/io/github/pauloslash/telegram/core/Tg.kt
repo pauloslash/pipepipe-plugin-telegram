@@ -1,6 +1,18 @@
 package io.github.pauloslash.telegram.core
 
+import android.util.Log
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
+import java.io.ObjectStreamClass
+import java.io.Serializable
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
@@ -23,7 +35,7 @@ data class Vid(
     val alts: List<VidFile> = emptyList(),
     /** A Telegram GIF (an MP4 without sound): only listed when the source asks for them. */
     val gif: Boolean = false,
-) {
+) : Serializable {
     /** The original file plus its alternative versions, each file once, highest first. */
     val qualities: List<VidFile>
         get() = (listOf(VidFile(fileId, height, size, "")) + alts)
@@ -35,7 +47,7 @@ data class Vid(
 }
 
 /** One file of a video: the original or one of Telegram's alternative versions. */
-data class VidFile(val fileId: Int, val height: Int, val size: Long, val codec: String) {
+data class VidFile(val fileId: Int, val height: Int, val size: Long, val codec: String) : Serializable {
     val label: String
         get() = listOfNotNull(
             height.takeIf { it > 0 }?.let { "${it}p" },
@@ -100,7 +112,7 @@ object Quality {
 data class ChatInfo(val id: Long, val title: String, val username: String, val photoFileId: Int, val kind: String)
 
 /** A photo (photoFileId != 0) or a text message: covers and descriptions. */
-data class Note(val id: Long, val album: Long, val caption: String, val photoFileId: Int)
+data class Note(val id: Long, val album: Long, val caption: String, val photoFileId: Int) : Serializable
 
 /** What a scan of a chat found, newest first. */
 data class Scan(val vids: List<Vid>, val notes: List<Note>)
@@ -232,6 +244,11 @@ object Numbering {
 object Tg {
     private const val SCAN_LIMIT = 3000
     private const val SCAN_TTL = 10 * 60 * 1000L
+    /** A scan saved on disk is completed with the new messages; after this it is read again whole. */
+    private const val DISK_TTL = 24 * 3600 * 1000L
+    /** Saved scans not used for this long are deleted by [trimScans]. */
+    private const val DISK_KEEP = 14 * 24 * 3600 * 1000L
+    private const val SCAN_FORMAT = 1
     private val VIDEO_EXT = Regex("""\.(mp4|mkv|webm|avi|mov|m4v|ts|flv|wmv|3gp)$""", RegexOption.IGNORE_CASE)
 
     private val scans = ConcurrentHashMap<String, Pair<Long, Scan>>()
@@ -413,9 +430,56 @@ object Tg {
 
     // ------------------------------------------------------------------ scans
 
+    /** A scan kept on disk ([scanDir]): [at] = when it was read whole, [newest] = its newest message. */
+    private class Saved(val at: Long, val newest: Long, val vids: List<Vid>, val notes: List<Note>) : Serializable
+
+    /** The saved scans (in the cache: "Clear cache" empties it, the lists are read again). */
+    val scanDir: File get() = File(Td.cacheDir, "scans")
+
+    private fun scanFile(key: String) = File(scanDir, "v$SCAN_FORMAT-" + sha1(key).take(20) + ".bin")
+
+    private fun loadSaved(key: String): Saved? = runCatching {
+        val f = scanFile(key)
+        if (!f.isFile) return null
+        PluginObjectInput(FileInputStream(f).buffered()).use { it.readObject() as Saved }
+    }.onFailure { Log.w(Td.TAG, "saved scan", it) }.getOrNull()
+
+    private fun save(key: String, s: Saved) {
+        runCatching {
+            scanDir.mkdirs()
+            val f = scanFile(key)
+            val tmp = File(f.path + ".tmp")
+            ObjectOutputStream(FileOutputStream(tmp).buffered()).use { it.writeObject(s) }
+            if (!tmp.renameTo(f)) tmp.delete()
+        }.onFailure { Log.w(Td.TAG, "save scan", it) }
+    }
+
+    /** Reads the plugin's classes (the default would look in the host's class loader). */
+    private class PluginObjectInput(input: InputStream) : ObjectInputStream(input) {
+        override fun resolveClass(desc: ObjectStreamClass): Class<*> =
+            runCatching { Class.forName(desc.name, false, Tg::class.java.classLoader) }.getOrElse { super.resolveClass(desc) }
+    }
+
+    /** Forgets every scan (memory and disk). */
+    fun clearScans() {
+        scans.clear()
+        scanDir.listFiles()?.forEach { it.delete() }
+    }
+
+    /** Deletes the saved scans not used for a while (and the ones of an older format). */
+    fun trimScans() {
+        val now = System.currentTimeMillis()
+        scanDir.listFiles()?.forEach { f ->
+            if (!f.name.startsWith("v$SCAN_FORMAT-") || now - f.lastModified() > DISK_KEEP) f.delete()
+        }
+    }
+
     /**
      * The chat's videos and photos (from TDLib's search filters, fast), or with [texts] its whole
-     * history in order (needed when covers and descriptions come in separate messages). Cached 10 min.
+     * history in order (needed when covers and descriptions come in separate messages).
+     * Kept 10 min in memory and on disk: the next time only the messages newer than the saved ones
+     * are read (the whole chat again once a day, to drop deleted messages), so a big chat opens
+     * at once after the first time. The searches of the three filters run together.
      * [gifs]: Telegram GIFs too (as videos with [Vid.gif]). [full]: as far back as [Parts] needs.
      */
     suspend fun scan(chatId: Long, texts: Boolean, refresh: Boolean = false, limit: String = Limits.DEFAULT, gifs: Boolean = false, full: Boolean = false): Scan {
@@ -423,7 +487,11 @@ object Tg {
         val max = Limits.count(limit, full)
         val since = Limits.since(limit)
         val hit = scans[key]
-        if (hit != null && !refresh && System.currentTimeMillis() - hit.first < SCAN_TTL) return hit.second
+        val now = System.currentTimeMillis()
+        if (hit != null && !refresh && now - hit.first < SCAN_TTL) return hit.second
+        val saved = loadSaved(key)?.takeIf { now - it.at in 0 until DISK_TTL }
+        // messages at or below this id are already in [saved]
+        val stopAt = saved?.newest ?: 0L
         val vids = LinkedHashMap<Long, Vid>()
         val notes = LinkedHashMap<Long, Note>()
         fun take(m: JsonObject) {
@@ -431,6 +499,7 @@ object Tg {
             val v = parseVid(m)?.takeIf { gifs || !it.gif }
             if (v != null) vids.putIfAbsent(id, v) else parseNote(m)?.let { notes.putIfAbsent(id, it) }
         }
+        var newest = stopAt
         if (texts) {
             var from = 0L
             var count = 0
@@ -439,7 +508,8 @@ object Tg {
                 val msgs = r.arr("messages")
                 if (msgs.isEmpty()) break
                 for (m in msgs) {
-                    if (count >= max || (since > 0 && m.long("date") * 1000 < since)) break@history
+                    if (count >= max || (since > 0 && m.long("date") * 1000 < since) || m.long("id") <= stopAt) break@history
+                    newest = maxOf(newest, m.long("id"))
                     take(m)
                     count++
                 }
@@ -448,43 +518,57 @@ object Tg {
         } else {
             val filters = listOf("searchMessagesFilterVideo", "searchMessagesFilterDocument", "searchMessagesFilterPhoto") +
                 if (gifs) listOf("searchMessagesFilterAnimation") else emptyList()
-            for (filter in filters) {
-                var from = 0L
-                var count = 0
-                search@ while (count < (if (full) max else minOf(SCAN_LIMIT, max))) {
-                    val r = Td.call(
-                        td(
-                            "searchChatMessages",
-                            "chat_id" to chatId,
-                            "topic_id" to null,
-                            "query" to "",
-                            "sender_id" to null,
-                            "from_message_id" to from,
-                            "offset" to 0,
-                            "limit" to 100,
-                            "filter" to td(filter),
-                        ),
-                    )
-                    val msgs = r.arr("messages")
-                    if (msgs.isEmpty()) break
-                    for (m in msgs) {
-                        if (since > 0 && m.long("date") * 1000 < since) break@search
-                        take(m)
-                        count++
-                    }
-                    from = r.long("next_from_message_id")
-                    if (from == 0L) break
-                }
+            val cap = if (full) max else minOf(SCAN_LIMIT, max)
+            val found = coroutineScope {
+                filters.map { filter -> async { searchAll(chatId, filter, cap, since, stopAt) } }.awaitAll()
+            }
+            for (list in found) for (m in list) {
+                newest = maxOf(newest, m.long("id"))
+                take(m)
             }
         }
-        // A count limit: the newest [max] of what the three searches found together
+        // what was saved, under the new messages
+        saved?.vids?.forEach { if (since <= 0 || it.date >= since) vids.putIfAbsent(it.id, it) }
+        saved?.notes?.forEach { notes.putIfAbsent(it.id, it) }
+        // A count limit: the newest [max] of what the searches found together
         val keep = if (limit.startsWith("n")) (vids.keys + notes.keys).sortedDescending().take(max).toHashSet() else null
         val s = Scan(
             vids.values.filter { keep == null || it.id in keep }.sortedByDescending { it.id },
             notes.values.filter { keep == null || it.id in keep }.sortedByDescending { it.id },
         )
-        scans[key] = System.currentTimeMillis() to s
+        scans[key] = now to s
+        save(key, Saved(saved?.at ?: now, newest, s.vids, s.notes))
         return s
+    }
+
+    /** The messages of one search filter, newest first, down to [stopAt] (exclusive). */
+    private suspend fun searchAll(chatId: Long, filter: String, cap: Int, since: Long, stopAt: Long): List<JsonObject> {
+        val out = ArrayList<JsonObject>()
+        var from = 0L
+        search@ while (out.size < cap) {
+            val r = Td.call(
+                td(
+                    "searchChatMessages",
+                    "chat_id" to chatId,
+                    "topic_id" to null,
+                    "query" to "",
+                    "sender_id" to null,
+                    "from_message_id" to from,
+                    "offset" to 0,
+                    "limit" to 100,
+                    "filter" to td(filter),
+                ),
+            )
+            val msgs = r.arr("messages")
+            if (msgs.isEmpty()) break
+            for (m in msgs) {
+                if ((since > 0 && m.long("date") * 1000 < since) || m.long("id") <= stopAt) break@search
+                out += m
+            }
+            from = r.long("next_from_message_id")
+            if (from == 0L) break
+        }
+        return out
     }
 
     // ------------------------------------------------------------------ grouping rules

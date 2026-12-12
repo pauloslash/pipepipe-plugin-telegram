@@ -101,6 +101,9 @@ object MenuChats {
         if (key == PICK && runCatching { Td.settings.getBoolean(PICK) }.getOrDefault(false)) pick(app)
     }
 
+    /** The activity in front (to show a dialog over it), if any. */
+    fun frontActivity(): Activity? = front?.get()?.takeIf { !it.isFinishing }
+
     /** Keeps the activity in front, to show the list over it. */
     @Synchronized
     fun watch(app: Application) {

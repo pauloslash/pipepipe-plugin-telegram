@@ -21,9 +21,11 @@ import java.util.concurrent.Executors
 
 /**
  * A tiny HTTP server on 127.0.0.1 inside the app: the player asks it for byte ranges and it serves
- * them from TDLib, which downloads the file from that offset on demand (seeking works). Only the
- * video being watched is kept on disk. It also serves the pictures (thumbnails, chat photos,
- * covers) and the login QR code, so the app can show them like any other image.
+ * them from TDLib, which downloads the file from that offset on demand (seeking works). Like a
+ * normal stream, TDLib only fetches a window of [AHEAD] bytes in front of what the player reads
+ * (not the whole file), and only the video being watched is kept on disk: it is deleted when
+ * another one starts or [RELEASE_MS] after it stopped. It also serves the pictures (thumbnails,
+ * chat photos, covers) and the login QR code, so the app can show them like any other image.
  *
  * It listens on a fixed port when it can, so the picture URLs the app keeps (history, playlists)
  * still work after a restart.
@@ -32,11 +34,27 @@ object Stream {
     private const val PORT = 47933
     private const val BUF = 256 * 1024
     private const val STALL_MS = 60_000L
+    /** How far in front of the player TDLib downloads. */
+    private const val AHEAD = 48L * 1024 * 1024
+    /** The window is moved on when less than this is ready in front of the player... */
+    private const val LOW = 16L * 1024 * 1024
+    /** ...asking TDLib again at most every this many bytes read. */
+    private const val STEP = 4L * 1024 * 1024
+    /** The video is deleted this long after the player stopped asking for it. */
+    private const val RELEASE_MS = 5 * 60 * 1000L
 
     private var server: ServerSocket? = null
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "tg-stream").apply { isDaemon = true } }
 
     @Volatile private var currentFile = 0
+    /** The file and position of the last window asked of TDLib. */
+    @Volatile private var askedFile = 0
+    @Volatile private var askedPos = -1L
+    /** When the last video connection ended (0: one is open, or nothing played yet). */
+    @Volatile private var lastEnd = 0L
+
+    /** The file of the video being watched (0: none). */
+    val current: Int get() = currentFile
 
     @Synchronized
     fun port(): Int {
@@ -110,11 +128,17 @@ object Stream {
             // Only a file of this message (the original when the asked one is not)
             val qId = m.groupValues[3].toIntOrNull()
             val q = vid.qualities.firstOrNull { it.fileId == qId } ?: vid.qualities.first { it.fileId == vid.fileId }
-            synchronized(this) { Td.activeStreams++ }
+            synchronized(this) {
+                Td.activeStreams++
+                lastEnd = 0L
+            }
             try {
                 serve(vid, q, method == "HEAD", headers["range"], out)
             } finally {
-                synchronized(this) { Td.activeStreams-- }
+                synchronized(this) {
+                    Td.activeStreams--
+                    if (Td.activeStreams == 0) lastEnd = System.currentTimeMillis()
+                }
                 Td.touch()
             }
         }
@@ -156,7 +180,7 @@ object Stream {
         var raf: RandomAccessFile? = null
         try {
             while (pos <= end) {
-                val (path, avail) = waitFor(q.fileId, pos) ?: return
+                val (path, avail) = waitFor(q.fileId, pos, size) ?: return
                 if (raf == null) raf = RandomAccessFile(File(path), "r")
                 raf.seek(pos)
                 val n = raf.read(buf, 0, minOf(avail, end - pos + 1, BUF.toLong()).toInt())
@@ -179,19 +203,43 @@ object Stream {
         val old = currentFile
         if (old == fileId) return
         currentFile = fileId
-        if (old != 0) {
-            runCatching {
-                Td.callBlocking(td("cancelDownloadFile", "file_id" to old, "only_if_pending" to false), 10_000)
-                Td.callBlocking(td("deleteFile", "file_id" to old), 10_000)
-            }
+        askedFile = 0
+        if (old != 0) delete(old)
+    }
+
+    private fun delete(fileId: Int) {
+        runCatching {
+            Td.callBlocking(td("cancelDownloadFile", "file_id" to fileId, "only_if_pending" to false), 10_000)
+            Td.callBlocking(td("deleteFile", "file_id" to fileId), 10_000)
         }
     }
 
+    /** Called every minute: the video is deleted [RELEASE_MS] after the player let it go. */
+    @Synchronized
+    fun releaseIdle() {
+        val f = currentFile
+        if (f == 0 || Td.activeStreams > 0 || lastEnd == 0L) return
+        if (System.currentTimeMillis() - lastEnd < RELEASE_MS) return
+        Log.i(Td.TAG, "deleting the last video (not played for a while)")
+        currentFile = 0
+        askedFile = 0
+        delete(f)
+    }
+
+    /** Deletes the last video now (storage cleanup; nothing is playing). */
+    @Synchronized
+    fun dropCurrent() {
+        val f = currentFile
+        currentFile = 0
+        askedFile = 0
+        if (f != 0) delete(f)
+    }
+
     /**
-     * Waits until the bytes at [pos] are on disk, starting a download from there when no running
-     * download is about to reach it. Returns the local path and how many bytes are ready from [pos].
+     * Waits until the bytes at [pos] are on disk and keeps TDLib's download window ahead of the
+     * player. Returns the local path and how many bytes are ready from [pos].
      */
-    private fun waitFor(fileId: Int, pos: Long): Pair<String, Long>? {
+    private fun waitFor(fileId: Int, pos: Long, size: Long): Pair<String, Long>? {
         var lastProgress = System.currentTimeMillis()
         var lastAvail = -1L
         while (System.currentTimeMillis() - lastProgress < STALL_MS) {
@@ -199,14 +247,8 @@ object Stream {
             val f = Td.files[fileId] ?: Td.callBlocking(td("getFile", "file_id" to fileId), 30_000).also { Td.files[fileId] = it }
             val local = f.obj("local")
             val path = local?.str("path") ?: ""
+            if (avail < LOW && pos + avail < size) ask(fileId, pos, size, coming(local, pos))
             if (avail > 0 && path.isNotEmpty()) return path to avail
-            if (!coming(local, pos)) {
-                val nf = Td.callBlocking(
-                    td("downloadFile", "file_id" to fileId, "priority" to 32, "offset" to pos, "limit" to 0, "synchronous" to false),
-                    30_000,
-                )
-                Td.files[fileId] = nf
-            }
             if (avail != lastAvail) {
                 lastAvail = avail
                 lastProgress = System.currentTimeMillis()
@@ -214,6 +256,21 @@ object Stream {
             synchronized(Td.fileLock) { Td.fileLock.wait(500) }
         }
         return null
+    }
+
+    /**
+     * Asks TDLib for the window [pos, pos + AHEAD): a download already running has its offset and
+     * limit updated. While [running] (a download heading this way) it is asked at most every [STEP].
+     */
+    private fun ask(fileId: Int, pos: Long, size: Long, running: Boolean) {
+        if (running && askedFile == fileId && pos >= askedPos && pos - askedPos < STEP) return
+        askedFile = fileId
+        askedPos = pos
+        val nf = Td.callBlocking(
+            td("downloadFile", "file_id" to fileId, "priority" to 32, "offset" to pos, "limit" to minOf(AHEAD, size - pos), "synchronous" to false),
+            30_000,
+        )
+        Td.files[fileId] = nf
     }
 
     /** A download is running from at or before [pos] and has come within 8 MB of it. */

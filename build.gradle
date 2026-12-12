@@ -10,7 +10,7 @@
 //
 //   ./gradlew assembleRepo   -> build/repo/telegram-<versionCode>.ppp
 //   tdlib/libtdjsonjava-<abi>.so.gz: the TDLib builds to upload to the GitHub release tdlib-1.8.70
-//   ./gradlew :tools:index   -> build/repo/index.json (signed with ~/.config/pipepipe-fork/plugin-signing.key)
+//   ./gradlew :tools:index   -> build/repo/index.json (signed with ~/.config/extsmith/signing/repos/pp-default/plugin-signing.key)
 
 plugins {
     id 'org.jetbrains.kotlin.jvm' version '2.4.0' apply false

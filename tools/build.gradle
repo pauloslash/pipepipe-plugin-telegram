@@ -5,7 +5,7 @@ dependencies {
 }
 
 def signingKey = providers.gradleProperty('pluginSigningKey')
-        .orElse(System.getProperty('user.home') + '/.config/pipepipe-fork/plugin-signing.key')
+        .orElse(System.getProperty('user.home') + '/.config/extsmith/signing/repos/pp-default/plugin-signing.key')
 
 tasks.register('index', JavaExec) {
     group = 'plugin'

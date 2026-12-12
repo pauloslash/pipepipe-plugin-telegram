@@ -261,6 +261,7 @@ object Auth {
 
     fun onReady() {
         lastError = null
+        Storage.autoTrim()
         Td.settings.putString(PHONE, "")
         Td.settings.putString(CODE, "")
         Td.settings.putString(PASSWORD, "")

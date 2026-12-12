@@ -7,7 +7,9 @@ Watch the videos of your Telegram chats, channels and groups in [PipePipe](https
 - Chats of the side menu ("Chats no menu", or "Escolher chats do menu da lista"): each one a list of its videos. With "Mostrar Chats e Recentes no menu" off, only those chats can be reached (search included).
 - Optional password for the plugin settings ("Senha das configurações", none by default): asked every time they open.
 - Needs your own `api_id` and `api_hash` from https://my.telegram.org (API development tools).
-- Videos are streamed through a small server on 127.0.0.1 inside the app, with seeking. The host must allow cleartext HTTP to 127.0.0.1 (the PipePipe fork does).
+- Videos are streamed through a small server on 127.0.0.1 inside the app, with seeking. Like a normal stream, only a window of 48 MB in front of the player is downloaded (not the whole file), and the video is deleted when another one starts or 5 minutes after it stopped. The host must allow cleartext HTTP to 127.0.0.1 (the PipePipe fork does).
+- Storage: downloaded files (videos, thumbnails, photos), the saved chat lists and the log live in the app **cache** (Android's "Clear cache" empties it, the login stays); only the login/chat database and TDLib stay in the app data. "Limite do cache (MB)" (500 by default) trims the cache at sign-in; "Armazenamento: ver e limpar" shows the space of each chat and clears the checked chats or everything.
+- Chat lists are saved: the next time a chat opens only the new messages are read (the whole chat again once a day), and the three searches (videos, video files, photos) run together.
 - Android 8.0 or newer.
 
 Install: in PipePipe, Settings → Plugins → Add repository: `https://raw.githubusercontent.com/pauloslash/pipepipe-plugins/main/index.json`.
