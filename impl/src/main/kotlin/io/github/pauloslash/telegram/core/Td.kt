@@ -212,6 +212,19 @@ object Td {
         return true
     }
 
+    /**
+     * For "Apagar todos os dados": signs out of Telegram (this device's session ends on the
+     * server too) or just closes the client, waits for it to close and keeps it closed.
+     */
+    fun shutdownForReset() {
+        val b = bridge ?: return
+        idleStop = true
+        if (b.closed) return
+        b.send(td(if (ready) "logOut" else "close").toString(), null)
+        val end = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < end && authType != "authorizationStateClosed") Thread.sleep(200)
+    }
+
     /** New API keys: while signed out, restart the client so that it takes them. */
     fun reconfigure() {
         if (!start()) return

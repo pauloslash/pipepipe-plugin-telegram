@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.pauloslash.telegram.core.Auth
 import io.github.pauloslash.telegram.core.Td
 import io.github.pauloslash.telegram.service.MenuChats
+import io.github.pauloslash.telegram.service.ResetScreen
 import io.github.pauloslash.telegram.service.StorageScreen
 import io.github.pauloslash.telegram.service.TelegramService
 import org.schabi.newpipe.extractor.StreamingService
@@ -19,6 +20,7 @@ object Impl {
             Auth.onSetting(key)
             MenuChats.onSetting(key, app)
             StorageScreen.onSetting(key, app)
+            ResetScreen.onSetting(key, app)
         }
         return TelegramService(serviceId)
     }

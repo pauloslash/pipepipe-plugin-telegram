@@ -1,8 +1,8 @@
 {
   "pluginId": "io.github.pauloslash.telegram",
   "name": "Telegram",
-  "versionCode": 12,
-  "versionName": "1.2.1",
+  "versionCode": 13,
+  "versionName": "1.3.0",
   "apiVersion": "1.0",
   "author": "pauloslash",
   "entryClass": "io.github.pauloslash.telegram.TelegramPlugin",
@@ -24,6 +24,7 @@
     {"key": "storage", "type": "boolean", "title": "Armazenamento: ver e limpar", "summary": "Ligue para ver quanto o plugin ocupa (cache e dados) e o espaço de cada chat, e limpar os marcados ou tudo. Login e configurações não são apagados", "default": false},
     {"key": "cache_limit_mb", "type": "string", "title": "Limite do cache (MB)", "summary": "Ao entrar na conta, os arquivos baixados (miniaturas, fotos, restos de vídeo) acima deste total são apagados, os menos usados primeiro, e os não abertos há 14 dias também. 0 = sem limite", "default": "500"},
     {"key": "logout", "type": "boolean", "title": "Sair da conta", "summary": "Ligue para encerrar a sessão deste aparelho no Telegram", "default": false},
+    {"key": "reset_all", "type": "boolean", "title": "Apagar todos os dados (restaurar padrão)", "summary": "Ligue para zerar o plugin: sai da conta do Telegram neste aparelho e apaga banco, TDLib, cache e todas as configurações (desinstalar o plugin não apaga nada disso). Pede confirmação duas vezes e reinicia o PipePipe", "default": false},
     {"key": "tdlib_url", "type": "string", "title": "Endereço da TDLib (avançado)", "summary": "Vazio: o padrão (GitHub). Só para testes."},
     {"key": "show_chat_list", "type": "boolean", "title": "Mostrar \"Chats\" e \"Recentes\" no menu", "summary": "Desligado: o menu mostra só os chats escolhidos em \"Chats no menu\", a busca procura só neles e os outros chats não abrem. Junto com a senha das configurações, impede abrir outros chats", "default": true},
     {"key": "menu_chats", "type": "string", "title": "Chats no menu", "summary": "Nomes dos chats (como aparecem em Chats), separados por vírgula, na ordem do menu. Cada um vira uma lista com os vídeos dele"},
