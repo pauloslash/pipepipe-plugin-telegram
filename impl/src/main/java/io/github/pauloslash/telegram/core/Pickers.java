@@ -3,6 +3,8 @@ package io.github.pauloslash.telegram.core;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Application;
+import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -120,6 +122,30 @@ final class Pickers {
                 MAIN.post(() -> ask(prefs, switchKey, question, done, retry, run));
             }
         });
+    }
+
+    /**
+     * Opens Android's VPN settings (the VPN apps, always-on VPN), for the plugin's "Android VPN";
+     * where a system has no such screen, its network settings, or its settings.
+     */
+    static void openVpnSettings() {
+        final Activity a = front == null ? null : front.get();
+        final Context c = a != null ? a : app;
+        if (c == null) {
+            return;
+        }
+        for (final String action : new String[]{"android.settings.VPN_SETTINGS", "android.settings.WIRELESS_SETTINGS", "android.settings.SETTINGS"}) {
+            try {
+                final Intent i = new Intent(action);
+                if (a == null) {
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                }
+                c.startActivity(i);
+                return;
+            } catch (final Throwable ignored) {
+                // the next one
+            }
+        }
     }
 
     private static void ask(final PluginPreferences prefs, final String switchKey, final String question,

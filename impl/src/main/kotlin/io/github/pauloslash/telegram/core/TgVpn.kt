@@ -38,6 +38,7 @@ object TgVpn {
     const val MODE = "extsmith_vpn_mode"
     const val PROXY = "extsmith_vpn_proxy"
     const val TEST = "extsmith_vpn_test"
+    const val VPNS = "extsmith_vpn_vpns"
     private const val LOCK = "telegram_settings_lock"
 
     private val PICKERS get() = """[
@@ -68,9 +69,10 @@ object TgVpn {
             Pickers.marker = LOCK
             Pickers.install(p, JsonParser.array().from(PICKERS), RETRY)
             Pickers.action(p, TEST, null, null, RETRY) { test(true) }
+            Pickers.action(p, VPNS, null, null, RETRY) { Pickers.openVpnSettings() }
             Pickers.summary(ON) { summary() }
         }
-        p.addChangeListener { k -> if (k.startsWith("extsmith_vpn_") && k != TEST) changedSoon() }
+        p.addChangeListener { k -> if (k.startsWith("extsmith_vpn_") && k != TEST && k != VPNS) changedSoon() }
         watchAndroidVpn()
         // On when the app opens: tested quietly (a failure is told, as a drop)
         if (on) test(false)

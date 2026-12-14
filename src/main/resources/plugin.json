@@ -1,8 +1,8 @@
 {
   "pluginId": "io.github.pauloslash.telegram",
   "name": "Telegram",
-  "versionCode": 14,
-  "versionName": "1.4.0",
+  "versionCode": 15,
+  "versionName": "1.4.1",
   "apiVersion": "1.0",
   "author": "pauloslash",
   "entryClass": "io.github.pauloslash.telegram.TelegramPlugin",
@@ -34,6 +34,7 @@
     {"key": "extsmith_vpn_mode_pick", "type": "boolean", "title": "Tipo de VPN", "summary": "Toque para escolher na lista", "default": false},
     {"key": "extsmith_vpn_proxy", "type": "string", "title": "Endereço do proxy", "summary": "socks5://usuário:senha@servidor:porta ou http://servidor:porta (só no tipo Proxy). Na VPN do Android, ligue-a num app de VPN (WireGuard, OpenVPN, o app do provedor), se puder só para este app: o plugin só se conecta enquanto ela estiver ligada"},
     {"key": "extsmith_vpn_test", "type": "boolean", "title": "Testar a VPN", "summary": "Mostra o IP que os sites veem através dela", "default": false},
+    {"key": "extsmith_vpn_vpns", "type": "boolean", "title": "Abrir as VPNs do Android", "summary": "Para o tipo \"VPN do Android\": abre a tela de VPN do sistema (os apps de VPN e a VPN sempre ativa). Para usar a VPN só no PipePipe, escolha-o no próprio app de VPN (no WireGuard: Aplicativos → Incluir apenas)", "default": false},
     {"key": "telegram_settings_lock", "type": "boolean", "title": "Senha das configurações", "summary": "Ligue para definir, trocar ou remover a senha. Com senha, ela é pedida sempre que estas configurações abrirem", "default": false}
   ]
 }
