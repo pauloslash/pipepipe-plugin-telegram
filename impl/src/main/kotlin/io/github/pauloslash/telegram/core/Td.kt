@@ -53,6 +53,8 @@ object Td {
         this.app = app
         this.settings = settings
         // the settings password (none until set)
+        // the VPN / proxy (its settings; applied to TDLib once it has its parameters)
+        runCatching { TgVpn.init(settings) }
         runCatching { SettingsLock.install(settings, "telegram_settings_lock", arrayOf("Senha das configurações", "Senha atual", "Nova senha (vazia = sem senha)", "Repita a nova senha", "Senha errada", "As senhas não são iguais", "Senha salva", "Senha removida", "Digite a senha das configurações", "Abra as configurações de novo e tente outra vez")) }
     }
 
@@ -62,6 +64,9 @@ object Td {
     @Volatile var loadError: String? = null
         private set
     @Volatile private var bridge: TdBridge? = null
+
+    /** TDLib is loaded and its client open. */
+    val open: Boolean get() = bridge?.let { !it.closed } ?: false
 
     /** Last authorizationState* object (its "@type": WaitPhoneNumber, WaitCode, Ready...). */
     @Volatile var auth: JsonObject? = null
@@ -156,6 +161,7 @@ object Td {
             val o = Json.parseToJsonElement(s).jsonObject
             when (o.type) {
                 "updateAuthorizationState" -> o.obj("authorization_state")?.let { onAuth(it) }
+                "updateConnectionState" -> TgVpn.onConnection(o.obj("state")?.type ?: "")
                 "updateFile" -> o.obj("file")?.let { f ->
                     files[f.int("id")] = f
                     synchronized(fileLock) { fileLock.notifyAll() }
@@ -184,6 +190,8 @@ object Td {
         val b = bridge ?: return false
         if (authType != "authorizationStateWaitTdlibParameters" || apiId == 0 || apiHash.isEmpty()) return false
         sentKeys = "$apiId:$apiHash"
+        // VPN on: no network until it is set (TDLib takes requests in order), never straight first
+        if (TgVpn.on) b.send(td("setNetworkType", "type" to td("networkTypeNone")).toString(), null)
         val req = td(
             "setTdlibParameters",
             "use_test_dc" to USE_TEST_DC,
@@ -208,6 +216,8 @@ object Td {
             if (o.type == "error" && !o.str("message").contains("Unexpected", ignoreCase = true)) {
                 toast("Telegram: ${o.str("message")}")
             }
+            // the VPN / proxy as set, now that TDLib takes requests
+            thread(name = "tg-vpn") { TgVpn.apply(afterParameters = true) }
         }
         return true
     }

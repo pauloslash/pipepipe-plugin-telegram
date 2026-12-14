@@ -48,7 +48,8 @@ object TdLib {
         var conn: HttpURLConnection
         var redirects = 0
         while (true) {
-            conn = link.openConnection() as HttpURLConnection
+            // through the VPN / proxy while it is on
+            conn = TgVpn.openConnection(link)
             conn.connectTimeout = 20_000
             conn.readTimeout = 60_000
             conn.instanceFollowRedirects = false

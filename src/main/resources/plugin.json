@@ -1,8 +1,8 @@
 {
   "pluginId": "io.github.pauloslash.telegram",
   "name": "Telegram",
-  "versionCode": 13,
-  "versionName": "1.3.0",
+  "versionCode": 14,
+  "versionName": "1.4.0",
   "apiVersion": "1.0",
   "author": "pauloslash",
   "entryClass": "io.github.pauloslash.telegram.TelegramPlugin",
@@ -29,6 +29,11 @@
     {"key": "show_chat_list", "type": "boolean", "title": "Mostrar \"Chats\" e \"Recentes\" no menu", "summary": "Desligado: o menu mostra só os chats escolhidos em \"Chats no menu\", a busca procura só neles e os outros chats não abrem. Junto com a senha das configurações, impede abrir outros chats", "default": true},
     {"key": "menu_chats", "type": "string", "title": "Chats no menu", "summary": "Nomes dos chats (como aparecem em Chats), separados por vírgula, na ordem do menu. Cada um vira uma lista com os vídeos dele"},
     {"key": "choose_menu_chats", "type": "boolean", "title": "Escolher chats do menu da lista", "summary": "Ligue para abrir a lista dos seus chats e marcar quais aparecem no menu. Preenche \"Chats no menu\"", "default": false},
+    {"key": "extsmith_vpn_on", "type": "boolean", "title": "VPN / proxy", "summary": "Ativa: tudo o que o Telegram acessa (chats, vídeos, fotos) passa pela VPN. Se ela cair, nada é acessado até ela voltar ou até você desativá-la aqui", "default": false},
+    {"key": "extsmith_vpn_start_pick", "type": "boolean", "title": "VPN ao abrir o app", "summary": "Toque para escolher na lista", "default": false},
+    {"key": "extsmith_vpn_mode_pick", "type": "boolean", "title": "Tipo de VPN", "summary": "Toque para escolher na lista", "default": false},
+    {"key": "extsmith_vpn_proxy", "type": "string", "title": "Endereço do proxy", "summary": "socks5://usuário:senha@servidor:porta ou http://servidor:porta (só no tipo Proxy). Na VPN do Android, ligue-a num app de VPN (WireGuard, OpenVPN, o app do provedor), se puder só para este app: o plugin só se conecta enquanto ela estiver ligada"},
+    {"key": "extsmith_vpn_test", "type": "boolean", "title": "Testar a VPN", "summary": "Mostra o IP que os sites veem através dela", "default": false},
     {"key": "telegram_settings_lock", "type": "boolean", "title": "Senha das configurações", "summary": "Ligue para definir, trocar ou remover a senha. Com senha, ela é pedida sempre que estas configurações abrirem", "default": false}
   ]
 }
