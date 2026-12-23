@@ -54,6 +54,7 @@ object Td {
         this.settings = settings
         // the settings password (none until set)
         // the VPN / proxy (its settings; applied to TDLib once it has its parameters)
+        runCatching { Lists.init(settings) }
         runCatching { TgVpn.init(settings) }
         runCatching { SettingsLock.install(settings, "telegram_settings_lock", arrayOf("Senha das configurações", "Senha atual", "Nova senha (vazia = sem senha)", "Repita a nova senha", "Senha errada", "As senhas não são iguais", "Senha salva", "Senha removida", "Digite a senha das configurações", "Abra as configurações de novo e tente outra vez")) }
     }

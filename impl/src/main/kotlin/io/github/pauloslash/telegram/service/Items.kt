@@ -64,6 +64,16 @@ class GroupItem(private val chatId: Long, private val chatTitle: String, private
     override fun getStreamCount(): Long = g.vids.size.toLong()
 }
 
+/** A list of a big chat: a period, or a number of videos (see [io.github.pauloslash.telegram.core.Lists]). */
+class ListItem(private val chatId: Long, private val chatTitle: String, private val l: Content.ListOf) : PlaylistInfoItemExtractor {
+    override fun getName(): String = l.key.name
+    override fun getUrl(): String = Urls.group(chatId, l.key.text)
+    override fun getThumbnailUrl(): String? = Stream.thumbUrl(l.first)
+    override fun getUploaderName(): String = chatTitle
+    override fun getUploaderUrl(): String = Urls.chat(chatId)
+    override fun getStreamCount(): Long = l.size
+}
+
 /**
  * A line of text on a page (login status, instructions), as a stream item that opens nothing.
  * [thumbnail]: e.g. the login QR code.

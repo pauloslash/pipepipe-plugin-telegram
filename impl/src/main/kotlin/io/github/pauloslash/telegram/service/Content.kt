@@ -1,8 +1,10 @@
 package io.github.pauloslash.telegram.service
 
 import io.github.pauloslash.telegram.core.ChatInfo
+import io.github.pauloslash.telegram.core.Feed
 import io.github.pauloslash.telegram.core.Group
 import io.github.pauloslash.telegram.core.Limits
+import io.github.pauloslash.telegram.core.Lists
 import io.github.pauloslash.telegram.core.Scan
 import io.github.pauloslash.telegram.core.Td
 import io.github.pauloslash.telegram.core.Tg
@@ -37,8 +39,147 @@ object Content {
     suspend fun scan(chatId: Long, texts: Boolean = false): Scan =
         Tg.scan(chatId, texts, limit = Limits.main, gifs = showGifs)
 
-    /** The chat's videos, newest first. */
-    suspend fun videos(chatId: Long): List<Vid> = scan(chatId).vids
+    // ------------------------------------------------------------------ read by pages
+
+    private const val TTL = 10 * 60 * 1000L
+    /** Lists of one page of the "playlists" (each period costs a few requests). */
+    private const val PERIODS_PAGE = 8
+    private const val CHUNKS_READ = 500
+
+    private val bigCache = ConcurrentHashMap<Long, Pair<Long, Boolean>>()
+    private val floorCache = ConcurrentHashMap<Long, Pair<Long, Long>>()
+
+    /** A setting that changes the lists: what was worked out with the old one is forgotten. */
+    fun forgetLists() {
+        bigCache.clear()
+        floorCache.clear()
+    }
+
+    private fun feed(chatId: Long) = Feed.of(chatId, showGifs)
+
+    /** "The last N videos" of the settings (no limit: Int.MAX_VALUE). */
+    private val maxVideos: Int
+        get() = Limits.main.let { if (it.startsWith("n")) Limits.count(it) else Int.MAX_VALUE }
+
+    /** Where a page starts: below the message [before] (0: the newest), after [shown] videos. */
+    class Cursor(val before: Long, val shown: Int) {
+        override fun toString() = "$before.$shown"
+
+        companion object {
+            val START = Cursor(0, 0)
+            fun of(s: String?): Cursor {
+                val p = s.orEmpty().split('.')
+                return Cursor(p[0].toLongOrNull() ?: return START, p.getOrNull(1)?.toIntOrNull() ?: 0)
+            }
+        }
+    }
+
+    /** One page of [items] and the cursor of the next one (null: the end). */
+    class PageOf<T>(val items: List<T>, val next: Cursor?)
+
+    /** One page of the chat's videos, newest first, up to the limit of the settings or [max]. */
+    suspend fun videos(chatId: Long, at: Cursor, size: Int, max: Int = maxVideos, since: Long = Limits.since(Limits.main), floor: Long = 0): PageOf<Vid> {
+        val want = minOf(size, max - at.shown)
+        if (want <= 0) return PageOf(emptyList(), null)
+        val r = feed(chatId).page(at.before, want, since, floor)
+        val shown = at.shown + r.vids.size
+        return PageOf(r.vids, if (r.next == 0L || shown >= max) null else Cursor(r.next, shown))
+    }
+
+    /** The chat is split in lists: the setting is on and it has more than [Lists.BIG] videos. */
+    suspend fun split(chatId: Long): Boolean {
+        if (!Lists.on) return false
+        val now = System.currentTimeMillis()
+        bigCache[chatId]?.let { (at, big) -> if (now - at < TTL) return big }
+        val big = videos(chatId, Cursor.START, Lists.BIG + 1).items.size > Lists.BIG
+        bigCache[chatId] = now to big
+        return big
+    }
+
+    /** A list of a split chat: its key, its newest video (for the picture) and its size (-1: not known). */
+    class ListOf(val key: Lists.Key, val first: Vid, val size: Long)
+
+    /** One page of the lists of a chat, newest first; only what they need is read. */
+    suspend fun lists(chatId: Long, at: Cursor): PageOf<ListOf> = if (Lists.byCount) chunks(chatId, at) else periods(chatId, at)
+
+    /** By period: the newest video of each one is found by date, jumping over the others. */
+    private suspend fun periods(chatId: Long, at: Cursor): PageOf<ListOf> {
+        val since = Limits.since(Limits.main)
+        val floor = floor(chatId)
+        val months = Lists.months
+        val out = ArrayList<ListOf>()
+        var before = at.before
+        while (out.size < PERIODS_PAGE) {
+            val r = feed(chatId).page(before, 1, since, floor)
+            val v = r.vids.firstOrNull()
+            if (v == null) {
+                if (r.next == 0L) return PageOf(out, null)
+                before = r.next
+                continue
+            }
+            val p = Lists.periodOf(v.date, months)
+            // (a chat whose dates and ids disagree must not give the same list twice)
+            if (out.lastOrNull()?.key != p) out += ListOf(p, v, -1)
+            before = Feed.beforeDate(chatId, p.start())?.let { minOf(it, v.id) } ?: return PageOf(out, null)
+        }
+        return PageOf(out, Cursor(before, 0))
+    }
+
+    /** By number of videos: these are read (some lists at a time) to know where each one starts. */
+    private suspend fun chunks(chatId: Long, at: Cursor): PageOf<ListOf> {
+        val n = Lists.count
+        val size = n * (CHUNKS_READ / n).coerceAtLeast(1)
+        val first = videos(chatId, at, size)
+        val vids = ArrayList(first.items)
+        var next = first.next
+        // at least one whole list (a read comes short among many documents that are not videos)
+        while (vids.size < n) {
+            val more = videos(chatId, next ?: break, size - vids.size)
+            vids += more.items
+            next = more.next
+        }
+        var parts = vids.chunked(n)
+        // The page came short: a list cut in the middle is left for the next page
+        if (next != null && parts.size > 1 && parts.last().size < n) {
+            parts = parts.dropLast(1)
+            next = Cursor(parts.last().last().id, at.shown + parts.size * n)
+        }
+        return PageOf(parts.map { ListOf(Lists.chunk(it), it.first(), it.size.toLong()) }, next)
+    }
+
+    /** The oldest message of "the last N videos" (0: no such limit), for the lists by period. */
+    private suspend fun floor(chatId: Long): Long {
+        val max = maxVideos
+        if (max == Int.MAX_VALUE) return 0
+        val now = System.currentTimeMillis()
+        floorCache[chatId]?.let { (at, id) -> if (now - at < TTL) return id }
+        var id = 0L
+        var at: Cursor? = Cursor.START
+        while (at != null) {
+            val r = videos(chatId, at, 1000)
+            r.items.lastOrNull()?.let { id = it.id }
+            at = r.next
+        }
+        floorCache[chatId] = now to id
+        return id
+    }
+
+    /** One page of the videos of a list, newest first. */
+    suspend fun listVideos(chatId: Long, key: Lists.Key, at: Cursor, size: Int): PageOf<Vid> = when (key) {
+        is Lists.Chunk -> videos(chatId, if (at.before == 0L) Cursor(Feed.after(key.newest), 0) else at, size, key.count, 0)
+        is Lists.Period -> {
+            val since = maxOf(key.start(), Limits.since(Limits.main))
+            val end = key.end()
+            val from = when {
+                at.before != 0L -> at
+                end > System.currentTimeMillis() -> Cursor.START
+                else -> Feed.beforeDate(chatId, end)?.let { Cursor(it, 0) }
+            }
+            if (from == null) PageOf(emptyList(), null) else videos(chatId, from, size, Int.MAX_VALUE, since, floor(chatId))
+        }
+    }
+
+    // ------------------------------------------------------------------ groups (the whole chat read)
 
     /**
      * The chat's videos grouped like tgsource does ("auto": albums, hashtags, names in the

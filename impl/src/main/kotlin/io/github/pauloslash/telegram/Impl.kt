@@ -2,7 +2,10 @@ package io.github.pauloslash.telegram
 
 import android.app.Application
 import io.github.pauloslash.telegram.core.Auth
+import io.github.pauloslash.telegram.core.AppCache
+import io.github.pauloslash.telegram.core.Lists
 import io.github.pauloslash.telegram.core.Td
+import io.github.pauloslash.telegram.service.Content
 import io.github.pauloslash.telegram.service.MenuChats
 import io.github.pauloslash.telegram.service.ResetScreen
 import io.github.pauloslash.telegram.service.StorageScreen
@@ -21,6 +24,10 @@ object Impl {
             MenuChats.onSetting(key, app)
             StorageScreen.onSetting(key, app)
             ResetScreen.onSetting(key, app)
+            if (Lists.affects(key)) {
+                Content.forgetLists()
+                AppCache.clear(serviceId)
+            }
         }
         return TelegramService(serviceId)
     }

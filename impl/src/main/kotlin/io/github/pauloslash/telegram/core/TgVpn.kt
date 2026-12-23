@@ -67,7 +67,8 @@ object TgVpn {
         seen = signature()
         runCatching {
             Pickers.marker = LOCK
-            Pickers.install(p, JsonParser.array().from(PICKERS), RETRY)
+            // one install per plugin: the lists of the other settings go along
+            Pickers.install(p, JsonParser.array().from(PICKERS).apply { addAll(JsonParser.array().from(Lists.pickers)) }, RETRY)
             Pickers.action(p, TEST, null, null, RETRY) { test(true) }
             Pickers.action(p, VPNS, null, null, RETRY) { Pickers.openVpnSettings() }
             Pickers.summary(ON) { summary() }

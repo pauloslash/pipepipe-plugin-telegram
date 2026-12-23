@@ -60,7 +60,7 @@ class TelegramService(id: Int) : StreamingService(id, NAME, listOf(MediaCapabili
 
     override fun getChannelExtractor(linkHandler: ListLinkHandler): ChannelExtractor = ChatExtractor(this, linkHandler)
     override fun getChannelTabExtractor(linkHandler: ListLinkHandler): ChannelTabExtractor = ChatTabExtractor(this, linkHandler)
-    override fun getPlaylistExtractor(linkHandler: ListLinkHandler): PlaylistExtractor = GroupExtractor(this, linkHandler)
+    override fun getPlaylistExtractor(linkHandler: ListLinkHandler): PlaylistExtractor = ListExtractor.of(this, linkHandler)
     override fun getStreamExtractor(linkHandler: LinkHandler): StreamExtractor = VideoExtractor(this, linkHandler)
     override fun getCommentsExtractor(linkHandler: ListLinkHandler): CommentsExtractor? = null
 }

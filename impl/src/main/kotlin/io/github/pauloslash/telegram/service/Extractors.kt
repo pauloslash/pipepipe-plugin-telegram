@@ -2,6 +2,7 @@ package io.github.pauloslash.telegram.service
 
 import io.github.pauloslash.telegram.core.Auth
 import io.github.pauloslash.telegram.core.ChatInfo
+import io.github.pauloslash.telegram.core.Lists
 import io.github.pauloslash.telegram.core.Quality
 import io.github.pauloslash.telegram.core.Stream
 import io.github.pauloslash.telegram.core.Td
@@ -46,6 +47,8 @@ private fun <T> slice(list: List<T>, page: Page?, url: String): Pair<List<T>, Pa
     val next = if (from + PAGE_SIZE < list.size) Page(url, (index + 1).toString()) else null
     return items to next
 }
+
+private fun next(url: String, c: Content.Cursor?): Page? = c?.let { Page(url, it.toString()) }
 
 private fun chatIdOf(id: String): Long = id.toLongOrNull() ?: throw ParsingException("Chat inválido: $id")
 
@@ -133,16 +136,25 @@ class RecentKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : 
     }
 }
 
-/** A chat chosen for the menu ("Chats no menu"): its videos; the kiosk id is its name. */
-class MenuChatKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : KioskExtractor<StreamInfoItem>(service, lh, id) {
+/** A chat chosen for the menu ("Chats no menu"): its videos, or its lists when it is split; the kiosk id is its name. */
+class MenuChatKiosk(service: StreamingService, lh: ListLinkHandler, id: String) : KioskExtractor<InfoItem>(service, lh, id) {
     override fun onFetchPage(downloader: Downloader) = Unit
     override fun getName(): String = id
-    override fun getInitialPage(): InfoItemsPage<StreamInfoItem> = getPage(null)
-    override fun getPage(page: Page?): InfoItemsPage<StreamInfoItem> = Content.blocking {
+    override fun getInitialPage(): InfoItemsPage<InfoItem> = getPage(null)
+    override fun getPage(page: Page?): InfoItemsPage<InfoItem> = Content.blocking {
         Stream.port()
         val chat = MenuChats.chatOf(id)
-        val (vids, next) = slice(Content.videos(chat.id), page, url)
-        videosPage(service, vids, chat.title, next)
+        val c = MultiInfoItemsCollector(serviceId)
+        // the kind of page goes in its id: a list begun one way goes on the same way
+        val (kind, at) = page?.id?.split(':', limit = 2)?.takeIf { it.size == 2 }
+            ?: listOf(if (Content.split(chat.id)) "l" else "v", "")
+        val cursor = Content.Cursor.of(at)
+        val next = if (kind == "l") {
+            Content.lists(chat.id, cursor).also { p -> p.items.forEach { c.commit(ListItem(chat.id, chat.title, it)) } }.next
+        } else {
+            Content.videos(chat.id, cursor, PAGE_SIZE).also { p -> p.items.forEach { c.commit(VidItem(it, chat.title)) } }.next
+        }
+        InfoItemsPage(c, next?.let { Page(url, "$kind:$it") })
     }
 }
 
@@ -170,16 +182,18 @@ class ChatExtractor(service: StreamingService, lh: ListLinkHandler) : ChannelExt
     override fun getParentChannelAvatarUrl(): String? = null
     override fun isVerified(): Boolean = false
 
-    override fun getTabs(): List<ListLinkHandler> = listOf(
+    /** Split in lists: these are the playlists, and the groups (series, albums...) go to a tab of their own. */
+    override fun getTabs(): List<ListLinkHandler> = listOfNotNull(
         ChatTabLH.tab(id, ChannelTabs.VIDEOS),
         ChatTabLH.tab(id, ChannelTabs.PLAYLISTS),
+        if (Content.blocking { Content.split(chatId) }) ChatTabLH.tab(id, ChannelTabs.ALBUMS) else null,
     )
 
     override fun getInitialPage(): InfoItemsPage<StreamInfoItem> = getPage(null)
 
     override fun getPage(page: Page?): InfoItemsPage<StreamInfoItem> = Content.blocking {
-        val (vids, next) = slice(Content.videos(chatId), page, url)
-        videosPage(service, vids, Content.title(chatId), next)
+        val p = Content.videos(chatId, Content.Cursor.of(page?.id), PAGE_SIZE)
+        videosPage(service, p.items, Content.title(chatId), next(url, p.next))
     }
 }
 
@@ -195,11 +209,14 @@ class ChatTabExtractor(service: StreamingService, lh: ListLinkHandler) : Channel
         val title = Content.title(chatId)
         val c = MultiInfoItemsCollector(serviceId)
         val next: Page? = when (tab) {
-            ChannelTabs.PLAYLISTS -> {
-                val (groups, next) = slice(Content.groups(chatId), page, url)
-                groups.forEach { c.commit(GroupItem(chatId, title, it)) }
-                next
+            ChannelTabs.PLAYLISTS -> if (Content.split(chatId)) {
+                val p = Content.lists(chatId, Content.Cursor.of(page?.id))
+                p.items.forEach { c.commit(ListItem(chatId, title, it)) }
+                next(url, p.next)
+            } else {
+                groups(c, title, page)
             }
+            ChannelTabs.ALBUMS -> groups(c, title, page)
             ChannelTabs.SEARCH -> {
                 val query = Urls.query(url, "query") ?: ""
                 val (vids, from) = Content.searchChat(chatId, query, page?.id?.toLongOrNull() ?: 0L)
@@ -207,12 +224,18 @@ class ChatTabExtractor(service: StreamingService, lh: ListLinkHandler) : Channel
                 if (from != 0L && vids.isNotEmpty()) Page(url, from.toString()) else null
             }
             else -> {
-                val (vids, next) = slice(Content.videos(chatId), page, url)
-                vids.forEach { c.commit(VidItem(it, title)) }
-                next
+                val p = Content.videos(chatId, Content.Cursor.of(page?.id), PAGE_SIZE)
+                p.items.forEach { c.commit(VidItem(it, title)) }
+                next(url, p.next)
             }
         }
         InfoItemsPage(c, next)
+    }
+
+    private suspend fun groups(c: MultiInfoItemsCollector, title: String, page: Page?): Page? {
+        val (groups, next) = slice(Content.groups(chatId), page, url)
+        groups.forEach { c.commit(GroupItem(chatId, title, it)) }
+        return next
     }
 }
 
@@ -254,6 +277,50 @@ class GroupExtractor(service: StreamingService, lh: ListLinkHandler) : PlaylistE
         if (!::group.isInitialized) onFetchPage(downloader)
         val (vids, next) = slice(group.vids.sortedBy { it.id }, page, url)
         return videosPage(service, vids, title, next)
+    }
+}
+
+/** A list of a split chat (see [Lists]): its videos newest first, read a page at a time. */
+class ListExtractor(service: StreamingService, lh: ListLinkHandler, private val chatId: Long, private val key: Lists.Key) : PlaylistExtractor(service, lh) {
+    private lateinit var first: Content.PageOf<Vid>
+
+    override fun onFetchPage(downloader: Downloader) {
+        first = read(null)
+    }
+
+    private fun read(page: Page?) = Content.blocking {
+        MenuChats.check(chatId)
+        Content.listVideos(chatId, key, Content.Cursor.of(page?.id), PAGE_SIZE)
+    }
+
+    private val title: String by lazy { Content.blocking { Content.title(chatId) } }
+
+    override fun getName(): String = key.name
+    override fun getThumbnailUrl(): String = first.items.firstNotNullOfOrNull { Stream.thumbUrl(it) } ?: ""
+    override fun getUploaderUrl(): String = Urls.chat(chatId)
+    override fun getUploaderName(): String = title
+    override fun getUploaderAvatarUrl(): String = Stream.photoUrl(chatId)
+    override fun isUploaderVerified(): Boolean = false
+    override fun getStreamCount(): Long = when {
+        key is Lists.Chunk -> key.count.toLong()
+        first.next == null -> first.items.size.toLong()
+        else -> -1
+    }
+
+    override fun getInitialPage(): InfoItemsPage<StreamInfoItem> = videosPage(service, first.items, title, next(url, first.next))
+
+    override fun getPage(page: Page?): InfoItemsPage<StreamInfoItem> {
+        val p = read(page)
+        return videosPage(service, p.items, title, next(url, p.next))
+    }
+
+    companion object {
+        /** The extractor of a playlist URL: a list of a split chat, or a group. */
+        fun of(service: StreamingService, lh: ListLinkHandler): PlaylistExtractor {
+            val (chat, key) = lh.id.split('/', limit = 2)
+            val list = Lists.parse(Urls.dec(key)) ?: return GroupExtractor(service, lh)
+            return ListExtractor(service, lh, chatIdOf(chat), list)
+        }
     }
 }
 
